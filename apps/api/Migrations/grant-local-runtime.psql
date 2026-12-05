@@ -1,0 +1,8 @@
+grant usage on schema stone_free to stone_free_app;
+grant select on stone_free.workspaces to stone_free_app;
+grant select, insert, update on stone_free.connections, stone_free.accounts to stone_free_app;
+grant select, insert, update on stone_free.posted_transactions to stone_free_app;
+grant select on stone_free.categories to stone_free_app;
+grant select, insert, update on stone_free.transaction_annotations to stone_free_app;
+grant select, insert, update on stone_free.sync_jobs to stone_free_app;
+grant select, insert, delete on stone_free.webhook_receipts to stone_free_app;

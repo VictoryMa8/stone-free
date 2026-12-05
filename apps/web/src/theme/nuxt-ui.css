@@ -1,0 +1,35 @@
+@import 'tailwindcss';
+@import '@nuxt/ui';
+@import './tokens.css';
+@import './base.css';
+
+@theme inline {
+  --font-sans: var(--sf-font-ui);
+  --font-serif: var(--sf-font-display);
+}
+
+:root, :root.dark {
+  --ui-primary: var(--sf-primary);
+  --ui-secondary: var(--sf-secondary);
+  --ui-success: var(--sf-status-positive);
+  --ui-info: var(--sf-status-info);
+  --ui-warning: var(--sf-status-warning);
+  --ui-error: var(--sf-status-negative);
+
+  --ui-text-dimmed: var(--sf-muted);
+  --ui-text-muted: var(--sf-muted);
+  --ui-text-toned: var(--sf-muted);
+  --ui-text: var(--sf-text);
+  --ui-text-highlighted: var(--sf-text);
+  --ui-text-inverted: var(--sf-on-primary);
+  --ui-bg: var(--sf-page);
+  --ui-bg-muted: var(--sf-hover);
+  --ui-bg-elevated: var(--sf-surface);
+  --ui-bg-accented: var(--sf-highlight);
+  --ui-bg-inverted: var(--sf-text);
+  --ui-border: var(--sf-line);
+  --ui-border-muted: var(--sf-line);
+  --ui-border-accented: var(--sf-control-border);
+  --ui-border-inverted: var(--sf-text);
+  --ui-radius: var(--sf-radius-sm);
+}

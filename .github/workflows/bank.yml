@@ -1,0 +1,72 @@
+name: Connect a Bank
+on: [push, pull_request]
+
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ConnectionStrings__Migration: Host=127.0.0.1;Database=stone_free;Username=stone_free_migrator;Password=migrator_fixture
+      ConnectionStrings__StoneFree: Host=127.0.0.1;Database=stone_free;Username=stone_free_app;Password=runtime_fixture
+      ConnectionStrings__SyncTestAdmin: Host=127.0.0.1;Database=stone_free_sync;Username=stone_free_migrator;Password=migrator_fixture
+      ConnectionStrings__SyncTest: Host=127.0.0.1;Database=stone_free_sync;Username=stone_free_app;Password=runtime_fixture
+      Owner__Password: only-a-synthetic-ci-passphrase
+      Bank__Mode: synthetic
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build Vue and install the test browser
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Build ASP.NET Core and migrate disposable Postgres
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 \
+            -c "create role stone_free_migrator login password 'migrator_fixture'" \
+            -c "create role stone_free_app login password 'runtime_fixture'" \
+            -c "create database stone_free owner stone_free_migrator" \
+            -c "create database stone_free_sync owner stone_free_migrator"
+          dotnet build apps/api
+          dotnet run --project apps/api --no-build -- --migrate
+          PGPASSWORD=migrator_fixture psql -h 127.0.0.1 -U stone_free_migrator -d stone_free \
+            -v ON_ERROR_STOP=1 -f apps/api/Migrations/grant-local-runtime.psql
+      - name: Verify the owner flow in Chromium against the API and Postgres
+        run: |
+          export Bank__TokenKey="$(openssl rand -base64 32)"
+          dotnet run --project apps/api --no-build > /tmp/stone-free-api.log 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          if ! curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 \
+            http://127.0.0.1:5080/bank > /dev/null; then
+            cat /tmp/stone-free-api.log
+            exit 1
+          fi
+          npm --prefix apps/web run test:bank
+      - name: Verify reliable sync with signed fixtures and disposable Postgres
+        run: |
+          ConnectionStrings__Migration="$ConnectionStrings__SyncTestAdmin" dotnet run --project apps/api --no-build -- --migrate
+          PGPASSWORD=migrator_fixture psql -h 127.0.0.1 -U stone_free_migrator -d stone_free_sync \
+            -v ON_ERROR_STOP=1 -f apps/api/Migrations/grant-local-runtime.psql
+          dotnet run --project apps/api.tests
