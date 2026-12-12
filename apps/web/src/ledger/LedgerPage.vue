@@ -1,29 +1,29 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import UButton from '@nuxt/ui/components/Button.vue'
+import UCard from '@nuxt/ui/components/Card.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
-import OwnerSignIn from '../bank/OwnerSignIn.vue'
 import { bankRequest, BankApiError } from '../bank/api'
+import WorkspaceSkeleton from '../components/WorkspaceSkeleton.vue'
+import { signInLocation } from '../router'
 import LedgerPanel from './LedgerPanel.vue'
 import type { LedgerEdit, LedgerFilter, LedgerView } from './ledger'
 
 const view = ref<LedgerView>()
 const loading = ref(true)
-const signingOut = ref(false)
 const needsSignIn = ref(false)
 const error = ref('')
-const heading = ref<HTMLElement>()
+const initialLoad = new AbortController()
+const route = useRoute()
+const router = useRouter()
 
 function handleSessionLoss(cause: unknown) {
-  if (cause instanceof BankApiError && cause.status === 401) void showSignIn()
-}
-
-async function showSignIn() {
+  if (initialLoad.signal.aborted || !(cause instanceof BankApiError) || cause.status !== 401) return
   view.value = undefined
   error.value = ''
   needsSignIn.value = true
-  await nextTick()
-  heading.value?.focus()
+  void router.replace(signInLocation(route))
 }
 
 async function load(filter?: LedgerFilter, signal?: AbortSignal) {
@@ -44,10 +44,12 @@ async function initialize() {
   loading.value = true
   error.value = ''
   try {
-    view.value = await load()
+    view.value = await load(undefined, initialLoad.signal)
     needsSignIn.value = false
   } catch (cause) {
-    if (!needsSignIn.value) error.value = cause instanceof Error ? cause.message : 'The ledger could not load.'
+    if (!initialLoad.signal.aborted && !needsSignIn.value) {
+      error.value = cause instanceof Error ? cause.message : 'Transactions could not load.'
+    }
   } finally {
     loading.value = false
   }
@@ -62,43 +64,26 @@ async function annotate(edit: LedgerEdit) {
   }
 }
 
-async function signOut() {
-  signingOut.value = true
-  try {
-    await bankRequest('sign-out', {})
-    await showSignIn()
-  } catch (cause) {
-    handleSessionLoss(cause)
-    if (!needsSignIn.value) error.value = cause instanceof Error ? cause.message : 'Sign-out failed.'
-  } finally {
-    signingOut.value = false
-  }
-}
-
 onMounted(initialize)
+onUnmounted(() => initialLoad.abort())
 </script>
 
 <template>
   <div class="ledger-page">
-    <h1 ref="heading" class="sf-page-title" tabindex="-1">
-      Ledger <UIcon name="i-lucide-book-open" aria-hidden="true" class="sf-page-heading-icon" />
-    </h1>
-    <Teleport to="#page-header-actions">
-      <UButton v-if="view" label="Sign Out" color="secondary" variant="outline" class="sf-control" :loading="signingOut" @click="signOut" />
-    </Teleport>
-    <p v-if="error" role="alert" class="ledger-error">{{ error }}</p>
-    <p v-if="loading" role="status">Opening the owner workspace…</p>
-    <OwnerSignIn v-else-if="needsSignIn" @signed-in="initialize" />
-    <LedgerPanel v-else-if="view" :initial-view="view" :load="load" :annotate="annotate" />
-    <div v-else><UButton label="Try Again" class="sf-control" @click="initialize" /></div>
+    <p class="sf-sr-only" role="status">{{ loading ? 'Loading transactions…' : '' }}</p>
+    <WorkspaceSkeleton v-if="loading" kind="ledger" page-heading aria-busy="true" />
+    <LedgerPanel v-else-if="view" page-heading :initial-view="view" :load="load" :annotate="annotate" />
+    <UCard v-else-if="!needsSignIn" class="sf-panel" :ui="{ body: 'ledger-error-content' }">
+      <h1 class="sf-section-title sf-section-title-compact">
+        Transactions <UIcon name="i-lucide-receipt-text" aria-hidden="true" class="sf-section-icon" />
+      </h1>
+      <p v-if="error" role="alert" class="ledger-error">{{ error }}</p>
+      <div><UButton label="Try Again" class="sf-control" @click="initialize" /></div>
+    </UCard>
   </div>
 </template>
 
 <style scoped>
-.ledger-page { display: grid; gap: var(--sf-space-8); padding-block: var(--sf-space-8); }
+.ledger-page :deep(.ledger-error-content) { display: grid; gap: var(--sf-space-4); }
 .ledger-error { color: var(--sf-status-negative); }
-
-@media (width < 40rem) {
-  .ledger-page { gap: var(--sf-space-6); padding-block: var(--sf-space-5); }
-}
 </style>

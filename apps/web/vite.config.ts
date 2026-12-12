@@ -1,8 +1,29 @@
 import ui from '@nuxt/ui/vite'
 import vue from '@vitejs/plugin-vue'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 
-export default defineConfig({
+function localApiTarget(mode: string) {
+  const env = loadEnv(mode, '.', ['STONE_FREE_API_PORT', 'KAPITAL_API_PORT'])
+  const port = Number(env.STONE_FREE_API_PORT ?? env.KAPITAL_API_PORT ?? 5080)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('STONE_FREE_API_PORT must be a TCP port number.')
+  }
+  return `http://127.0.0.1:${port}`
+}
+
+export default defineConfig(({ mode }) => ({
+  server: {
+    host: 'localhost',
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      '^/api(?:/|$)': {
+        target: localApiTarget(mode),
+        changeOrigin: true,
+      },
+    },
+  },
+  preview: { proxy: {} },
   plugins: [
     vue(),
     ui({
@@ -43,4 +64,4 @@ export default defineConfig({
       },
     }),
   ],
-})
+}))

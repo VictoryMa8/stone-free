@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UCard from '@nuxt/ui/components/Card.vue'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
@@ -18,6 +19,7 @@ const props = defineProps<{
   initialView: LedgerView
   load: (filter: LedgerFilter, signal?: AbortSignal) => Promise<LedgerView>
   annotate: (edit: LedgerEdit) => Promise<void>
+  pageHeading?: boolean
 }>()
 
 const view = ref(props.initialView)
@@ -133,7 +135,7 @@ async function refresh() {
     hasAppliedFilters.value = Object.values(query).some(Boolean)
   } catch (cause) {
     if (!current.signal.aborted)
-      error.value = cause instanceof Error ? cause.message : 'The ledger could not load.'
+      error.value = cause instanceof Error ? cause.message : 'Transactions could not load.'
   } finally {
     if (!current.signal.aborted) loading.value = false
   }
@@ -241,10 +243,13 @@ async function save() {
 </script>
 
 <template>
-  <UCard class="sf-panel">
-    <section class="ledger-stack ledger-content" aria-label="Posted Transactions">
-      <div class="ledger-section-heading">
-        <h2 ref="heading" tabindex="-1">Posted Transactions</h2>
+  <UCard class="sf-panel sf-sticky-panel">
+    <section class="ledger-stack ledger-content" aria-label="Transactions">
+      <div class="ledger-section-heading sf-sticky-heading">
+        <component :is="pageHeading ? 'h1' : 'h2'" ref="heading" tabindex="-1"
+          class="sf-section-title sf-section-title-compact">
+          Transactions <UIcon name="i-lucide-receipt-text" aria-hidden="true" class="sf-section-icon" />
+        </component>
         <p class="sf-number ledger-count" role="status">
           {{ loading ? 'Updating…' : `${rows.length} Posted · USD` }}
         </p>
@@ -252,7 +257,7 @@ async function save() {
       <div class="ledger-toolbar">
         <UInput v-model="filters.search" aria-label="Search" type="search" maxlength="200"
           placeholder="Search" icon="i-lucide-search" class="min-w-0 w-full"
-          :ui="{ base: 'sf-control', leadingIcon: 'text-(--sf-secondary)' }" />
+          :ui="{ base: 'sf-control', leadingIcon: 'text-(--sf-accent-gold-text)' }" />
         <USelect ref="accountSelect" v-model="filters.account" :items="accountFilters"
           aria-label="Account" title="Account" :trailing="false"
           :color="filters.account === 'all' ? 'neutral' : 'secondary'"
@@ -320,7 +325,7 @@ async function save() {
             <template #empty>
               <p v-if="loading">Updating transactions…</p>
               <p v-else-if="hasAppliedFilters">No transactions match these filters.</p>
-              <p v-else>No posted transactions yet. <a href="/bank">Open bank connection</a></p>
+              <p v-else>No posted transactions yet. <RouterLink to="/settings" class="underline underline-offset-2">Manage Bank Connections</RouterLink></p>
             </template>
           </TransactionTable>
         </div>
@@ -370,7 +375,11 @@ async function save() {
   border-radius: var(--sf-radius-pill);
   white-space: nowrap;
 }
-.filter-choice[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--sf-secondary); }
+.filter-choice[aria-pressed="true"] {
+  background: var(--sf-accent-gold-bg);
+  color: var(--sf-accent-gold-text);
+  box-shadow: inset 0 0 0 1px var(--sf-accent-gold-text);
+}
 .filter-list {
   display: flex;
   align-items: center;
@@ -381,8 +390,8 @@ async function save() {
 .filter-list li {
   padding: var(--sf-space-1) var(--sf-space-2);
   border-radius: var(--sf-radius-sm);
-  background: var(--sf-secondary-soft);
-  color: var(--sf-secondary-text);
+  background: var(--sf-accent-orange-bg);
+  color: var(--sf-accent-orange-text);
   overflow-wrap: anywhere;
   font-size: var(--sf-text-sm);
   font-weight: 500;
@@ -415,7 +424,7 @@ async function save() {
 .ledger-category[data-category='transit'] { --category-icon-color: var(--sf-category-transit); }
 .ledger-detail { display: block; overflow-wrap: anywhere; }
 .review-toggle { display: flex; max-width: 100%; padding-inline-start: 0; }
-.ledger-edit { min-width: var(--sf-control-height); justify-content: flex-end; padding-inline-end: 0; }
+.ledger-edit { min-width: var(--sf-control-height); justify-content: center; }
 .review-toggle[aria-busy="true"] { opacity: 0.65; }
 .reviewed { color: var(--sf-status-positive); }
 .needs-review { color: var(--sf-status-warning); }
@@ -423,7 +432,6 @@ async function save() {
 
 @media (width < 40rem) {
   .ledger-content { gap: var(--sf-space-3); }
-  .ledger-content h2 { font-size: clamp(1.25rem, 6.5vw, 1.5rem); }
   .ledger-count { font-size: var(--sf-text-xs); }
   .filter-choice-options {
     flex-wrap: nowrap;

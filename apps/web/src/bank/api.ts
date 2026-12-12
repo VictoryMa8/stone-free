@@ -18,15 +18,17 @@ export interface AccountCoverage {
 
 export type SyncState = 'synced' | 'syncing' | 'queued' | 'retrying' | 'stale' | 'reconnect'
 
+export interface BankConnectionStatus {
+  historyComplete: boolean
+  syncedAt: string | null
+  state: SyncState
+  retryAt: string | null
+  stale: boolean
+}
+
 export interface Workspace {
   mode: BankMode
-  connection: {
-    historyComplete: boolean
-    syncedAt: string | null
-    state: SyncState
-    retryAt: string | null
-    stale: boolean
-  } | null
+  connection: BankConnectionStatus | null
   accounts: AccountCoverage[]
   transactions: { id: string; date: string; description: string; account: string; amountCents: number }[]
 }
@@ -53,5 +55,12 @@ export async function bankRequest<T>(path: string, body?: object, signal?: Abort
     throw new BankApiError(response.status, message)
   }
 
-  return response.status === 204 ? undefined as T : response.json()
+  if (response.status === 204) return undefined as T
+
+  if (response.headers.get('content-type')?.startsWith('text/html')) {
+    throw new BankApiError(response.status,
+      'Live workspace data needs the Stone Free API. Open the app from the API server.')
+  }
+
+  return response.json()
 }

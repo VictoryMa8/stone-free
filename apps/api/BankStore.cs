@@ -162,6 +162,12 @@ internal sealed class BankStore(string connectionString, IBankProvider provider,
             pages.Any(page => page.TransactionsUpdateStatus == "HISTORICAL_UPDATE_COMPLETE"), provider.WebhookUrl ?? "");
     }
 
+    public async Task<ConnectionView?> ReadConnection(Guid workspace)
+    {
+        using var db = Open();
+        return (await FindConnection(db, workspace))?.ToView();
+    }
+
     public async Task<WorkspaceView> Read(Guid workspace)
     {
         using var db = Open();
@@ -192,7 +198,7 @@ internal sealed class BankStore(string connectionString, IBankProvider provider,
             order by t.posted_on desc, t.provider_id
             """, workspace, connection.Id);
         transaction.Complete();
-        return new(provider.Mode, new(connection.HistoryComplete, connection.SyncedAt, connection.State, connection.RetryAt, connection.Stale), accounts, rows);
+        return new(provider.Mode, connection.ToView(), accounts, rows);
     }
 
     private async Task<ConnectionRow?> FindConnection(Database db, Guid workspace, bool forUpdate = false)
@@ -291,6 +297,8 @@ internal sealed class ConnectionRow
     public string State { get; init; } = "";
     public DateTime? RetryAt { get; init; }
     public bool Stale { get; init; }
+
+    public ConnectionView ToView() => new(HistoryComplete, SyncedAt, State, RetryAt, Stale);
 }
 
 internal sealed class AccountView

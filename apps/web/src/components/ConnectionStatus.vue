@@ -43,8 +43,8 @@ defineProps<{ name: string; state: keyof typeof statuses; detail: string; lastSy
   width: 2.5rem;
   height: 2.5rem;
   border-radius: var(--sf-radius-md);
-  background: var(--sf-secondary-soft);
-  color: var(--sf-secondary-text);
+  background: var(--sf-accent-orange-bg);
+  color: var(--sf-accent-orange-text);
 }
 
 .connection-copy { min-width: 0; overflow-wrap: anywhere; }

@@ -1,14 +1,14 @@
 <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
   <style>
-    .wing { fill: #3e4cc3; }
-    .cut { fill: #f9faff; stroke: #f9faff; }
-    .blade { fill: #009e91; }
-    .facet { fill: #00776e; }
+    .wing { fill: #3730aa; }
+    .cut { fill: #f6f5ff; stroke: #f6f5ff; }
+    .blade { fill: #ff653f; }
+    .facet { fill: #ab341b; }
     @media (prefers-color-scheme: dark) {
-      .wing { fill: #a8b2ff; }
-      .cut { fill: #141a2e; stroke: #141a2e; }
-      .blade { fill: #35f2d8; }
-      .facet { fill: #26b6a3; }
+      .wing { fill: #ff653f; }
+      .cut { fill: #151238; stroke: #151238; }
+      .blade { fill: #ffc85c; }
+      .facet { fill: #cf8c23; }
     }
   </style>
   <path

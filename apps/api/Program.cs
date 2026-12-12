@@ -41,6 +41,13 @@ if (publicOrigin is not null &&
 var port = publicOrigin is null ? builder.Configuration.GetValue("LocalPort", 5080)
     : builder.Configuration.GetValue("PORT", 8080);
 var origin = publicOrigin ?? $"http://127.0.0.1:{port}";
+var developmentOrigin = publicOrigin is null ? builder.Configuration["Server:DevelopmentOrigin"] : null;
+if (developmentOrigin is not null &&
+    (!Uri.TryCreate(developmentOrigin, UriKind.Absolute, out var developmentUri) ||
+        developmentUri.Scheme != "http" || developmentUri.Host is not ("localhost" or "127.0.0.1") ||
+        developmentOrigin != developmentUri.GetLeftPart(UriPartial.Authority) || developmentUri.UserInfo.Length != 0))
+    throw new InvalidOperationException("Server__DevelopmentOrigin must be an HTTP localhost or 127.0.0.1 origin without a trailing slash.");
+
 var requestHost = new Uri(origin).Authority;
 builder.WebHost.ConfigureKestrel(options =>
 {
@@ -48,7 +55,7 @@ builder.WebHost.ConfigureKestrel(options =>
     options.Limits.MaxRequestBodySize = 16_384;
 });
 builder.Services.AddDataProtection().DisableAutomaticKeyGeneration().UseEphemeralDataProtectionProvider();
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+var authentication = builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
 {
     options.Cookie.Name = "stone-free-owner";
     options.Cookie.HttpOnly = true;
@@ -63,6 +70,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         return Task.CompletedTask;
     };
 });
+var googleSignInUrl = OwnerAuthentication.AddGoogle(authentication, builder.Configuration, developmentOrigin ?? origin);
 builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
@@ -131,7 +139,8 @@ app.Use(async (context, next) =>
             context.Request.Path.Equals("/api/sync/reconcile");
         if (!signedEndpoint && HttpMethods.IsPost(context.Request.Method) &&
             (context.Request.Headers["X-Stone-Free"] != "1" ||
-             (context.Request.Headers.TryGetValue("Origin", out var requestOrigin) && requestOrigin != origin)))
+             (context.Request.Headers.TryGetValue("Origin", out var requestOrigin) && requestOrigin != origin &&
+                (developmentOrigin is null || requestOrigin != developmentOrigin))))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
@@ -149,7 +158,12 @@ app.UseAuthorization();
 var attempts = app.Services.GetRequiredService<IDataProtectionProvider>()
     .CreateProtector("stone-free-link-v1");
 var passwordHash = SHA256.HashData(Encoding.UTF8.GetBytes(ownerPassword));
-const string owner = "local-owner";
+
+app.MapGet("/api/sign-in/options", () => Results.Ok(new { googleSignInUrl }));
+app.MapGet(OwnerAuthentication.GoogleStartPath, (string? returnTo) => googleSignInUrl is null
+    ? Results.NotFound()
+    : Results.Challenge(new AuthenticationProperties { RedirectUri = OwnerAuthentication.ReturnPath(returnTo) },
+        [OwnerAuthentication.GoogleScheme]));
 
 app.MapPost("/api/sign-in", async (SignIn request, HttpContext context) =>
 {
@@ -157,10 +171,7 @@ app.MapPost("/api/sign-in", async (SignIn request, HttpContext context) =>
         !CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(request.Password)), passwordHash))
         return Results.Problem("The owner passphrase was incorrect.", statusCode: 401);
 
-    var identity = new ClaimsIdentity(
-        [new(ClaimTypes.NameIdentifier, owner), new("session", Guid.NewGuid().ToString("N"))],
-        CookieAuthenticationDefaults.AuthenticationScheme);
-    await context.SignInAsync(new ClaimsPrincipal(identity));
+    await context.SignInAsync(OwnerAuthentication.CreateSession());
     return Results.NoContent();
 }).RequireRateLimiting("sign-in");
 
@@ -215,6 +226,9 @@ api.MapPost("/sign-out", async (HttpContext context) =>
 
 api.MapGet("/bank", async (BankStore store, ClaimsPrincipal user) =>
     Results.Ok(await store.Read(await OwnerWorkspace(store, user))));
+
+api.MapGet("/bank/status", async (BankStore store, ClaimsPrincipal user) =>
+    Results.Ok(new { connection = await store.ReadConnection(await OwnerWorkspace(store, user)) }));
 
 api.MapPost("/bank/link", (BankStore store, IBankProvider provider, ClaimsPrincipal user) => BankAction(async () =>
 {
@@ -339,8 +353,13 @@ api.MapPost("/ledger/review", async (LedgerReview review, LedgerStore ledger, Ba
 
 IResult Frontend() => Results.File(Path.Combine(webRoot, "index.html"), "text/html");
 app.MapGet("/", Frontend);
+app.MapGet("/budget", Frontend);
 app.MapGet("/bank", Frontend);
+app.MapGet("/settings", Frontend);
 app.MapGet("/ledger", Frontend);
+app.MapGet("/transactions", Frontend);
+app.MapGet("/sign-in", Frontend);
+app.MapGet("/design", Frontend);
 await app.RunAsync();
 
 ITimeLimitedDataProtector SessionAttempts(ClaimsPrincipal user) =>

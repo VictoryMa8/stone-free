@@ -1,3 +1,8 @@
+html {
+  scroll-padding-block-start: calc(env(safe-area-inset-top, 0px) + var(--sf-panel-padding) + var(--sf-heading) + var(--sf-space-4));
+  scroll-padding-block-end: var(--sf-bottom-clearance);
+}
+
 body {
   margin: 0;
   background: var(--sf-page);
@@ -12,13 +17,15 @@ h1, h2, h3, p {
 h1, h2, h3 {
   font-family: var(--sf-font-display);
   font-weight: 600;
-  line-height: 0.98;
+  line-height: 1.1;
 }
 
 h1 { font-size: var(--sf-display); }
 h2 { font-size: var(--sf-heading); }
 
-a { color: var(--sf-primary); }
+@layer base {
+  a { color: var(--sf-primary); }
+}
 
 button, input, select, textarea { font-family: inherit; }
 button:not(:disabled) { cursor: pointer; }
@@ -34,22 +41,41 @@ button:not(:disabled) { cursor: pointer; }
 
 .sf-panel { border: 1px solid var(--sf-line); }
 
-.sf-control { min-height: var(--sf-control-height); }
+.sf-sticky-panel { overflow: visible; }
 
-.sf-page-title {
+.sf-sticky-heading {
+  position: sticky;
+  inset-block-start: env(safe-area-inset-top, 0px);
+  z-index: 2;
+  margin-block-start: calc(-1 * var(--sf-panel-padding));
+  margin-inline: calc(-1 * var(--sf-panel-padding));
+  padding: var(--sf-panel-padding) var(--sf-panel-padding) var(--sf-space-3);
+  border-start-start-radius: var(--sf-radius-lg);
+  border-start-end-radius: var(--sf-radius-lg);
+  border-block-end: 1px solid var(--sf-line);
+  background: var(--sf-surface);
+}
+
+.sf-section-title {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--sf-space-3);
-  text-align: center;
+  gap: var(--sf-space-2);
 }
 
-.sf-page-heading-icon {
-  width: 0.8em;
-  height: 0.8em;
-  flex-shrink: 0;
-  color: var(--sf-secondary);
+.sf-section-title:where(h1) { font-size: var(--sf-heading); }
+
+@media (width < 40rem) {
+  .sf-section-title-compact { font-size: clamp(1.25rem, 6.5vw, 1.5rem); }
 }
+
+.sf-section-icon {
+  flex: none;
+  width: 0.75em;
+  height: 0.75em;
+  color: var(--sf-section-icon-color, var(--sf-accent-orange-text));
+}
+
+.sf-control { min-height: var(--sf-control-height); }
 
 .sf-sr-only {
   position: absolute;

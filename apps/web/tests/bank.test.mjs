@@ -14,12 +14,23 @@ test('owner links and reimports synthetic accounts and edits the posted ledger',
     const context = await browser.newContext({ viewport: { width: 360, height: 780 } })
     const page = await context.newPage()
     const pageErrors = []
+    let loadingTransactionsTitle
     page.on('pageerror', error => pageErrors.push(error.message))
     const post = (path, data = {}) => context.request.post(origin + path, { data, headers })
+
+    assert.equal((await context.request.post(origin + '/api/sign-in', {
+      data: { password }, headers: { ...headers, Origin: 'http://localhost:5199' },
+    })).status(), 403)
 
     const privateResponse = await context.request.get(origin + '/api/bank')
     assert.equal(privateResponse.status(), 401)
     assert.equal(privateResponse.headers()['cache-control'], 'no-store')
+    const budgetStatus = await context.request.get(origin + '/api/bank/status')
+    assert.equal(budgetStatus.status(), 401)
+    assert.equal(budgetStatus.headers()['cache-control'], 'no-store')
+    const signInOptions = await context.request.get(origin + '/api/sign-in/options')
+    assert.deepEqual(await signInOptions.json(), { googleSignInUrl: null })
+    assert.equal((await context.request.get(origin + '/api/sign-in/google')).status(), 404)
     assert.equal((await post('/api/bank/import')).status(), 401)
     const privateLedger = await context.request.get(origin + '/api/ledger')
     assert.equal(privateLedger.status(), 401)
@@ -27,27 +38,199 @@ test('owner links and reimports synthetic accounts and edits the posted ledger',
     assert.equal((await post('/api/ledger/annotations', { id: 'grocery', reviewed: true })).status(), 401)
     assert.equal((await post('/api/ledger/review', { id: 'grocery', reviewed: true })).status(), 401)
 
+    for (const [route, endpoint, heading, status, colorScheme] of [
+      ['settings', 'bank', 'Bank Connections', 'Loading bank connections…', 'dark'],
+      ['transactions', 'ledger', 'Transactions', 'Loading transactions…', 'light'],
+    ]) {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+      let releaseResponse
+      const responsePending = new Promise(resolve => { releaseResponse = resolve })
+      await page.route('**/api/' + endpoint, async request => {
+        await responsePending
+        await request.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Stone Free Preview</title>' })
+      }, { times: 1 })
+
+      try {
+        await page.goto(origin + '/' + route)
+        const skeleton = page.locator('.sf-panel[aria-busy="true"]')
+        await skeleton.getByRole('heading', { name: heading }).waitFor()
+        if (route === 'transactions') {
+          const title = page.getByRole('heading', { name: 'Transactions', exact: true })
+          assert.equal(await title.count(), 1)
+          loadingTransactionsTitle = await title.evaluate(async element => {
+            await document.fonts.ready
+            return { top: element.getBoundingClientRect().top, fontSize: getComputedStyle(element).fontSize }
+          })
+        }
+        assert.equal(await page.getByRole('status').filter({ hasText: status }).count(), 1)
+        assert.equal(await skeleton.locator('.placeholder').first().evaluate(element =>
+          getComputedStyle(element).animationName), 'none')
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+        if (route === 'settings') await page.getByRole('button', { name: 'Appearance' }).waitFor()
+      } finally {
+        releaseResponse()
+      }
+      await page.getByRole('alert').filter({ hasText: 'Open the app from the API server.' }).waitFor()
+      assert.equal(await page.locator('.sf-panel[aria-busy="true"]').count(), 0)
+    }
+    await page.emulateMedia({ reducedMotion: null })
+
     await page.goto(origin)
+    const welcomeTitle = page.getByRole('heading', { name: /No ads, no subscriptions/ })
+    const openStoneFree = page.getByRole('link', { name: 'Open Stone Free' })
+    await welcomeTitle.waitFor()
+    await page.locator('.welcome-brand svg').waitFor()
+    await page.getByRole('region', { name: 'Monthly Budget Preview' }).getByText('$725 Spent').waitFor()
+    assert.equal(await page.getByRole('navigation', { name: 'Stone Free' }).count(), 0)
+    for (const colorScheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme })
+      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, colorScheme)
+      await page.setViewportSize({ width: 320, height: 780 })
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      await openStoneFree.evaluate(link => Promise.allSettled(link.getAnimations().map(animation => animation.finished)))
+      await checkControlContrast(openStoneFree)
+    }
+    await page.setViewportSize({ width: 360, height: 780 })
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    assert.ok(await openStoneFree.evaluate(link => link === document.activeElement && link.matches(':focus-visible')))
+    await page.keyboard.press('Enter')
+    await page.getByRole('heading', { name: 'Owner Sign-In' }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/budget')
+
+    await page.goto(origin + '/design')
     await page.getByRole('heading', { name: 'Design Gallery' }).waitFor()
-    await page.getByRole('link', { name: 'Open Bank Connection' }).waitFor()
+    assert.equal(await page.title(), 'Design Gallery · Stone Free')
+    const galleryBudget = page.getByRole('region', { name: 'December Budget' })
+    await galleryBudget.getByText('$725 Spent').waitFor()
+    await galleryBudget.getByText('$800 Planned').waitFor()
+    const galleryNavigation = page.getByRole('navigation', { name: 'Stone Free' })
+    assert.deepEqual(await galleryNavigation.getByRole('link').allTextContents(), ['Budget', 'Transactions', 'Settings'])
+    assert.equal(await galleryNavigation.locator('[aria-current]').count(), 0)
+    const categoryButtons = page.getByRole('region', { name: 'Categories' }).getByRole('button', { name: /^View .* Transactions$/ })
+    await page.evaluate(() => document.fonts.ready)
+    for (const width of [320, 420, 1120, 1280]) {
+      await page.setViewportSize({ width, height: 780 })
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      const labelLines = await categoryButtons.locator('.category-label').evaluateAll(labels => labels.map(label => {
+        const text = document.createRange()
+        text.selectNodeContents(label)
+        return text.getClientRects().length
+      }))
+      assert.deepEqual(labelLines, [1, 1, 1, 1], `Category labels at ${width}px`)
+    }
+    await page.setViewportSize({ width: 360, height: 780 })
+    assert.equal(await page.getByRole('button', { name: 'Appearance' }).count(), 0)
+    const manageBanks = page.getByRole('link', { name: 'Manage Bank Connections' })
+    await manageBanks.waitFor()
+    await checkControlContrast(manageBanks)
+    assert.ok(await galleryBudget.evaluate(budget => {
+      const button = budget.querySelector('.budget-action').getBoundingClientRect()
+      const progress = budget.querySelector('.overview-track').getBoundingClientRect()
+      const card = budget.querySelector('.budget-overview')
+      const bodyPadding = parseFloat(getComputedStyle(card.querySelector('[data-slot="body"]')).paddingRight)
+      return button.bottom >= progress.bottom - 1 &&
+        Math.abs(card.getBoundingClientRect().right - button.right - bodyPadding) <= 1
+    }))
     const galleryConnections = page.getByRole('region', { name: 'Bank Connections' })
     for (const status of ['Queued', 'Retrying', 'Sync Overdue', 'Reconnect Needed']) {
       await galleryConnections.getByText(status, { exact: true }).waitFor()
     }
-    const galleryMonths = page.getByRole('region', { name: 'Posted Transactions' }).getByRole('heading', { level: 3 })
+    const galleryTransactions = page.getByRole('region', { name: 'Transactions' })
+    const galleryMonths = galleryTransactions.getByRole('heading', { level: 3 })
     assert.deepEqual(await galleryMonths.allTextContents(), ['December 2026', 'November 2026'])
     await page.getByRole('table', { name: 'Transactions for November 2026' }).getByText('November market').waitFor()
-
-
+    await galleryTransactions.getByRole('heading', { name: 'Transactions' }).locator('.sf-section-icon').waitFor()
+    const stickyPositions = await galleryTransactions.evaluate(section => {
+      const header = section.querySelector('.sf-sticky-heading')
+      const bounds = section.getBoundingClientRect()
+      const top = window.scrollY + bounds.top
+      window.scrollTo(0, top + 100)
+      const pinned = header.getBoundingClientRect().top
+      window.scrollTo(0, top + bounds.height + 10)
+      const afterSection = header.getBoundingClientRect().bottom
+      window.scrollTo(0, 0)
+      return { pinned, afterSection }
+    })
+    assert.ok(Math.abs(stickyPositions.pinned) <= 1)
+    assert.ok(stickyPositions.afterSection <= 0)
+    await page.reload()
     await page.keyboard.press('Tab')
     assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Skip to content')
-    await page.getByRole('link', { name: 'Connect a Bank' }).click()
+    const editPlan = galleryBudget.getByRole('button', { name: 'Edit Plan' })
+    await editPlan.focus()
+    await page.keyboard.press('Enter')
+    const editPlanDialog = page.getByRole('dialog', { name: 'Edit Sample Plan' })
+    await editPlanDialog.getByLabel('Monthly Plan').waitFor()
+    await page.keyboard.press('Escape')
+    await editPlanDialog.waitFor({ state: 'hidden' })
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Edit Plan')
+    const documentStart = await page.evaluate(() => performance.timeOrigin)
+    await galleryNavigation.getByRole('link', { name: 'Settings' }).click()
+    await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor()
+    assert.equal(await page.title(), 'Settings · Stone Free')
+    assert.equal(await galleryNavigation.getByRole('link', { name: 'Settings' }).getAttribute('aria-current'), 'page')
+    assert.equal(await page.evaluate(() => performance.timeOrigin), documentStart)
+    await page.goBack()
+    await galleryBudget.getByText('$725 Spent').waitFor()
+    assert.equal(await galleryNavigation.locator('[aria-current]').count(), 0)
+    await page.goForward()
+    await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor()
+    assert.equal(await page.evaluate(() => performance.timeOrigin), documentStart)
+    await page.getByRole('region', { name: 'Bank Connections' }).getByRole('link', { name: 'Sign In' }).waitFor()
+    const appearance = page.getByRole('button', { name: 'Appearance' })
+    await appearance.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('option', { name: 'Dark' }).click()
+    await page.goBack()
+    await galleryBudget.getByText('$725 Spent').waitFor()
+    assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
+    await checkControlContrast(manageBanks)
+    assert.match(await galleryBudget.locator('.budget-overview').evaluate(card => getComputedStyle(card).backgroundImage), /^linear-gradient/)
+    await page.getByRole('link', { name: 'Manage Bank Connections' }).click()
+    await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor()
+    assert.equal(await page.evaluate(() => performance.timeOrigin), documentStart)
+    await page.goto(origin + '/bank?googleSignIn=failed')
+    await page.getByRole('alert').filter({ hasText: 'Google sign-in could not be completed.' }).waitFor()
+    assert.equal(new URL(page.url()).pathname, '/sign-in')
+    assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/bank')
+    await galleryNavigation.getByRole('link', { name: 'Settings' }).click()
+    await page.emulateMedia({ colorScheme: 'light' })
+    await selectAppearance(page, 'System', 'light')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+    await selectAppearance(page, 'Light')
+    await page.getByRole('region', { name: 'Bank Connections' }).getByRole('link', { name: 'Sign In' }).click()
     await page.getByRole('heading', { name: 'Owner sign-in' }).waitFor()
     await page.getByLabel('Owner passphrase').fill('incorrect')
     await page.getByRole('button', { name: 'Sign in' }).click()
     await page.getByRole('alert').filter({ hasText: 'passphrase was incorrect' }).waitFor()
     await page.getByLabel('Owner passphrase').fill(password)
     await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByRole('status').filter({ hasText: 'Ready to Connect' }).waitFor()
+    await selectAppearance(page, 'System', 'dark')
+    await galleryNavigation.getByRole('link', { name: 'Budget' }).click()
+    await page.getByRole('heading', { name: 'Connect a Bank' }).waitFor()
+    assert.equal(await page.title(), 'Budget · Stone Free')
+    assert.equal(await galleryNavigation.getByRole('link', { name: 'Budget' }).getAttribute('aria-current'), 'page')
+    assert.equal(await page.evaluate(async () => {
+      await document.fonts.ready
+      return [...document.fonts].some(font => font.family.includes('Bricolage Grotesque') && font.status === 'loaded')
+    }), true)
+    await page.setViewportSize({ width: 320, height: 780 })
+    for (const colorScheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme })
+      await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, colorScheme)
+      const connect = page.getByRole('link', { name: 'Connect a Bank' })
+      await page.keyboard.press('Tab')
+      await connect.focus()
+      assert.ok(await connect.evaluate(link => link.matches(':focus-visible')))
+      await checkControlContrast(connect)
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    }
+    await page.setViewportSize({ width: 360, height: 780 })
+    await page.getByRole('link', { name: 'Connect a Bank' }).click()
+    await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor()
 
     assert.equal((await context.request.post(origin + '/api/bank/link')).status(), 403)
     await page.getByRole('status').filter({ hasText: 'Ready to Connect' }).waitFor()
@@ -88,18 +271,19 @@ test('owner links and reimports synthetic accounts and edits the posted ledger',
     assert.equal(await table.locator('tbody tr').count(), 2)
     await page.getByRole('listitem').filter({ hasText: 'Rainy day savings' }).getByText('0 posted').waitFor()
 
-    const appearance = page.getByRole('button', { name: 'Appearance' })
     for (const theme of ['Dark', 'Light']) {
-      await appearance.click()
-      await page.getByRole('option', { name: theme }).click()
-      assert.equal(await page.locator('html').getAttribute('data-theme'), theme.toLowerCase())
+      await selectAppearance(page, theme)
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     }
     await page.setViewportSize({ width: 1280, height: 900 })
     await table.getByRole('columnheader', { name: 'Account' }).waitFor()
 
-    await verifyLedger(page, context, post, password)
-    await page.getByRole('link', { name: 'Connect a Bank' }).click()
+    await galleryNavigation.getByRole('link', { name: 'Budget' }).click()
+    await page.getByRole('heading', { name: 'Monthly Plans Are Coming' }).waitFor()
+    await page.getByRole('link', { name: 'View Transactions' }).click()
+    await page.waitForURL(origin + '/transactions')
+    await verifyLedger(page, context, post, password, loadingTransactionsTitle)
+    await galleryNavigation.getByRole('link', { name: 'Settings' }).click()
     await table.getByText('Corner Market').waitFor()
 
     const [first, second] = await Promise.all([post('/api/bank/import'), post('/api/bank/import')])
@@ -150,25 +334,144 @@ test('owner links and reimports synthetic accounts and edits the posted ledger',
   }
 })
 
-async function verifyLedger(page, context, post, password) {
+test('mobile transaction Edit button centers its label and restores keyboard focus', async () => {
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ reducedMotion: 'reduce' })
+    page.setDefaultTimeout(10_000)
+    await page.goto(origin + '/design')
+    await page.evaluate(() => document.fonts.ready)
+    const edit = page.getByRole('button', { name: 'Edit Oak Street Market', exact: true })
+    const dialog = page.getByRole('dialog', { name: 'Edit Transaction' })
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme })
+      for (const width of [320, 414]) {
+        await page.setViewportSize({ width, height: 780 })
+        assert.ok(await edit.evaluate(button => {
+          const bounds = button.getBoundingClientRect()
+          const label = button.querySelector('[data-slot="label"]').getBoundingClientRect()
+          const leftInset = label.left - bounds.left
+          const rightInset = bounds.right - label.right
+          return leftInset > 0 && rightInset > 0 && Math.abs(leftInset - rightInset) <= 1 &&
+            bounds.width >= 44 && bounds.height >= 44
+        }), `Edit label centered in a touch target at ${width}px in ${colorScheme} mode`)
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      }
+      await edit.focus()
+      await page.keyboard.press('Enter')
+      await dialog.waitFor()
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Edit Oak Street Market')
+    }
+  } finally {
+    await browser.close()
+  }
+})
+
+test('Google and passphrase sign-in options are keyboard accessible in both themes on mobile', async () => {
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 780 } })
+    page.setDefaultTimeout(10_000)
+    await page.route('**/api/ledger', route => route.fulfill({ status: 401 }))
+    await page.route('**/api/sign-in/options', route =>
+      route.fulfill({ json: { googleSignInUrl: origin + '/api/sign-in/google' } }))
+    await page.route('**/api/sign-in/google?*', route =>
+      route.fulfill({ status: 302, headers: { location: '/transactions?googleSignIn=failed' } }))
+    const google = page.getByRole('link', { name: 'Sign in with Google' })
+    const disclosure = page.getByRole('button', { name: 'Use Owner Passphrase' })
+    const passphrase = page.getByLabel('Owner Passphrase')
+
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme })
+      await page.goto(origin + '/ledger')
+      await google.waitFor()
+      assert.equal(await page.locator('html').getAttribute('data-theme'), colorScheme)
+      assert.equal(await google.getAttribute('href'), origin + '/api/sign-in/google?returnTo=%2Ftransactions')
+      const image = google.locator('img:visible')
+      assert.match(await image.getAttribute('src'), new RegExp(`google-sign-in-${colorScheme}`))
+      assert.ok(await image.evaluate(async img => {
+        await img.decode()
+        return img.naturalWidth > 0
+      }))
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      await page.getByRole('heading', { name: 'Owner Sign-In', level: 1 }).focus()
+      await page.keyboard.press('Tab')
+      assert.ok(await google.evaluate(link => link === document.activeElement && link.matches(':focus-visible')))
+      await page.keyboard.press('Tab')
+      assert.ok(await disclosure.evaluate(button => button === document.activeElement && button.matches(':focus-visible')))
+      assert.equal(await disclosure.getAttribute('aria-expanded'), 'false')
+      await passphrase.waitFor({ state: 'hidden' })
+      await page.keyboard.press('Enter')
+      assert.equal(await disclosure.getAttribute('aria-expanded'), 'true')
+      await passphrase.waitFor()
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      await page.keyboard.press('Tab')
+      assert.ok(await passphrase.evaluate(input => input === document.activeElement))
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Space')
+      await passphrase.waitFor({ state: 'hidden' })
+      assert.equal(await disclosure.getAttribute('aria-expanded'), 'false')
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Enter')
+      await page.getByRole('alert').filter({ hasText: 'Google sign-in could not be completed' }).waitFor()
+      await disclosure.waitFor()
+      await passphrase.waitFor({ state: 'hidden' })
+      assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/transactions')
+    }
+
+    await page.route('**/api/sign-in/options', route => route.fulfill({ json: { googleSignInUrl: null } }))
+    await page.goto(origin + '/ledger')
+    await passphrase.waitFor()
+    assert.equal(await disclosure.count(), 0)
+  } finally {
+    await browser.close()
+  }
+})
+
+async function selectAppearance(page, theme, expected = theme.toLowerCase()) {
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('option', { name: theme }).click()
+  assert.equal(await page.locator('html').getAttribute('data-theme'), expected)
+}
+
+async function checkControlContrast(control) {
+  const ratio = await control.evaluate(element => {
+    const styles = getComputedStyle(element)
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const pixel = canvas.getContext('2d')
+    function luminance(color) {
+      pixel.fillStyle = color
+      pixel.fillRect(0, 0, 1, 1)
+      const [r, g, b] = [...pixel.getImageData(0, 0, 1, 1).data].slice(0, 3).map(channel => {
+        const value = channel / 255
+        return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4
+      })
+      return .2126 * r + .7152 * g + .0722 * b
+    }
+    const foreground = luminance(styles.color)
+    const background = luminance(styles.backgroundColor)
+    return (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05)
+  })
+  assert.ok(ratio >= 4.5, `The link contrast was ${ratio.toFixed(2)}:1`)
+}
+
+async function verifyLedger(page, context, post, password, loadingTransactionsTitle) {
   await page.goto(origin + '/ledger')
   const table = page.getByRole('table', { name: 'Transactions' })
   const grocery = table.getByRole('row').filter({ hasText: 'Corner Market' })
   await grocery.getByText('$49.25').waitFor()
   await table.getByText('Payroll').waitFor()
-  const banner = page.getByRole('banner')
-  const signOut = banner.getByRole('button', { name: 'Sign Out' })
-  await signOut.waitFor()
-  const postedHeading = page.getByRole('heading', { name: 'Posted Transactions' })
+  assert.equal(await page.getByRole('banner').count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Sign Out' }).count(), 0)
+  const postedHeading = page.getByRole('heading', { name: 'Transactions' })
   const count = page.getByRole('status').filter({ hasText: '2 Posted · USD' })
   async function checkHeaderLayout() {
     const titleRect = await postedHeading.boundingBox()
     const countRect = await count.boundingBox()
     assert.ok(titleRect.y < countRect.y + countRect.height && countRect.y < titleRect.y + titleRect.height)
-    const appearanceRect = await banner.getByRole('button', { name: 'Appearance' }).boundingBox()
-    const signOutRect = await signOut.boundingBox()
-    assert.equal(appearanceRect.y, signOutRect.y)
-    assert.ok(signOutRect.x - appearanceRect.x - appearanceRect.width <= 12)
   }
   await checkHeaderLayout()
   assert.equal(await table.evaluate(el => getComputedStyle(el.parentElement).borderTopWidth), '0px')
@@ -316,6 +619,10 @@ async function verifyLedger(page, context, post, password) {
 
   await page.setViewportSize({ width: 360, height: 780 })
   await page.evaluate(() => window.scrollTo(0, 0))
+  assert.deepEqual(await postedHeading.evaluate(element => ({
+    top: element.getBoundingClientRect().top,
+    fontSize: getComputedStyle(element).fontSize,
+  })), loadingTransactionsTitle)
   await checkHeaderLayout()
   const reviewRect = await reviewChoices.boundingBox()
   const monthRect = await page.getByRole('heading', { name: 'December 2026' }).boundingBox()
@@ -332,7 +639,7 @@ async function verifyLedger(page, context, post, password) {
     const name = bounds('.transaction-description')
     const review = bounds('.transaction-meta .review-toggle [data-slot="leadingIcon"]')
     const amount = bounds('.transaction-amount')
-    const edit = bounds('.transaction-mobile-actions [data-slot="label"]')
+    const edit = bounds('.transaction-mobile-actions button')
     return {
       month: (month.left + month.right - group.left - group.right) / 2,
       name: name.left - group.left,
@@ -352,11 +659,12 @@ async function verifyLedger(page, context, post, password) {
   await table.getByText('No transactions match these filters.').waitFor()
   await categoryChoices.getByRole('button', { name: 'All', exact: true }).click()
   await grocery.getByText('$51.25').waitFor()
-  const appearance = page.getByRole('button', { name: 'Appearance' })
-  assert.equal((await appearance.textContent()).trim(), '')
+  assert.equal(await page.getByRole('button', { name: 'Appearance' }).count(), 0)
   for (const theme of ['Dark', 'Light']) {
-    await appearance.click()
-    await page.getByRole('option', { name: theme }).click()
+    await page.getByRole('link', { name: 'Settings' }).click()
+    await selectAppearance(page, theme)
+    await page.getByRole('navigation', { name: 'Stone Free' }).getByRole('link', { name: 'Transactions' }).click()
+    await grocery.getByText('$51.25').waitFor()
     assert.equal(await page.locator('html').getAttribute('data-theme'), theme.toLowerCase())
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     assert.ok(await table.evaluate(el => el.getBoundingClientRect().right <= window.innerWidth))
@@ -390,7 +698,7 @@ async function verifyLedger(page, context, post, password) {
   await reviewToggle.click()
   const reviewToast = toastTitle('Corner Market marked as needing review.')
   await reviewToast.waitFor()
-  assert.equal(await page.getByRole('region', { name: 'Posted Transactions' })
+  assert.equal(await page.getByRole('region', { name: 'Transactions' })
     .getByText('Corner Market marked as needing review.').count(), 0)
   await page.mouse.move(1, 1)
   await reviewToast.waitFor({ state: 'hidden', timeout: 7000 })
@@ -403,10 +711,19 @@ async function verifyLedger(page, context, post, password) {
   await toastTitle('Corner Market marked as reviewed.').waitFor()
   await expectIds({ category: 'groceries', review: 'reviewed' }, ['grocery'])
 
-  await signOut.click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  const signOut = page.getByRole('button', { name: 'Sign Out' })
+  await signOut.locator('[data-slot="leadingIcon"]').waitFor()
+  await signOut.focus()
+  await page.keyboard.press('Enter')
   await page.getByRole('heading', { name: 'Owner sign-in' }).waitFor()
+  await page.waitForFunction(() => document.activeElement?.id === 'main-content')
+  await page.goto(origin + '/transactions?source=bookmark#main-content')
+  await page.getByRole('heading', { name: 'Owner sign-in' }).waitFor()
+  assert.equal(new URL(page.url()).searchParams.get('returnTo'), '/transactions?source=bookmark#main-content')
   assert.equal(await table.count(), 0)
   await page.getByLabel('Owner passphrase').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await grocery.getByText('$51.25').waitFor()
+  assert.equal(new URL(page.url()).search + new URL(page.url()).hash, '?source=bookmark#main-content')
 }

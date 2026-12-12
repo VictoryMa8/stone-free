@@ -1,28 +1,51 @@
 :root {
   color-scheme: light;
 
-  --sf-page: #e9edff;
-  --sf-surface: #f9faff;
-  --sf-text: #242747;
-  --sf-muted: #565f83;
-  --sf-line: #cbd2ef;
-  --sf-control-border: #818cb3;
-  --sf-hover: #eef1ff;
-  --sf-highlight: #e1e6ff;
-  --sf-plan-bar: #7b89b4;
-  --sf-ultramarine: #3e4cc3;
-  --sf-primary: var(--sf-ultramarine);
-  --sf-primary-hover: #3240ad;
-  --sf-primary-active: #2a3799;
+  --sf-brand-indigo: #16115e;
+  --sf-brand-violet: #3730aa;
+  --sf-brand-orange: #ff653f;
+  --sf-brand-gold: #ffc85c;
+  --sf-accent-orange-text: #a43216;
+  --sf-accent-orange-bg: #ffe4da;
+  --sf-accent-gold-text: #745000;
+  --sf-accent-gold-bg: #fff0cb;
+  --sf-accent-rule: linear-gradient(90deg, var(--sf-brand-orange), var(--sf-brand-gold));
+
+  --sf-page: #f6f5ff;
+  --sf-surface: #fdfcff;
+  --sf-text: var(--sf-brand-indigo);
+  --sf-muted: #555079;
+  --sf-line: #ddd9f0;
+  --sf-control-border: #7773a3;
+  --sf-hover: #eeecff;
+  --sf-highlight: #e7e3ff;
+  --sf-plan-bar: #857eaa;
+  --sf-primary: var(--sf-brand-violet);
+  --sf-primary-hover: #2d278f;
+  --sf-primary-active: #241d76;
   --sf-on-primary: #fff;
-  --sf-secondary: #009e91;
-  --sf-secondary-hover: #00877c;
-  --sf-secondary-active: #007268;
-  --sf-secondary-soft: #caf7f1;
-  --sf-secondary-text: #006e65;
+  --sf-secondary: var(--sf-brand-indigo);
+  --sf-secondary-hover: #211b76;
+  --sf-secondary-active: #100d48;
+  --sf-secondary-soft: #ece9fc;
+  --sf-secondary-text: var(--sf-brand-indigo);
   --sf-on-secondary: #fff;
 
-  --sf-category-groceries: var(--sf-ultramarine);
+  --sf-mark-wing: var(--sf-brand-violet);
+  --sf-mark-blade: var(--sf-brand-orange);
+  --sf-mark-facet: #ab341b;
+
+  --sf-budget-base: var(--sf-brand-indigo);
+  --sf-budget-gradient: linear-gradient(115deg, var(--sf-budget-base), var(--sf-brand-violet));
+  --sf-budget-text: #fff;
+  --sf-budget-progress: var(--sf-accent-rule);
+  --sf-budget-track: rgb(255 255 255 / 25%);
+  --sf-budget-action: var(--sf-brand-gold);
+  --sf-budget-action-hover: #ffdc94;
+  --sf-on-budget-action: var(--sf-brand-indigo);
+  --sf-budget-over: #ffe5da;
+
+  --sf-category-groceries: #3e4cc3;
   --sf-category-dining: #b64349;
   --sf-category-bills: #23786c;
   --sf-category-transit: #8c5a12;
@@ -34,10 +57,10 @@
   --sf-status-warning: #79471e;
   --sf-status-warning-bg: #f9ebdc;
   --sf-status-negative: #923342;
-  --sf-mask: rgb(20 26 46 / 48%);
-  --sf-shadow: 0 2px 4px rgb(36 39 71 / 4%);
+  --sf-mask: rgb(22 17 94 / 48%);
+  --sf-shadow: 0 3px 12px rgb(22 17 94 / 8%);
 
-  --sf-font-display: 'EB Garamond Variable', Georgia, serif;
+  --sf-font-display: 'Bricolage Grotesque Variable', 'Inter Variable', system-ui, sans-serif;
   --sf-font-ui: 'Inter Variable', system-ui, sans-serif;
   --sf-font-numeric: tabular-nums lining-nums;
   --sf-text-xs: 0.75rem;
@@ -59,6 +82,7 @@
   --sf-panel-padding: clamp(1rem, 2.7vw, 1.75rem);
   --sf-content-width: 75rem;
   --sf-control-height: 2.75rem;
+  --sf-bottom-clearance: calc(4rem + env(safe-area-inset-bottom, 0px));
   --sf-radius-sm: 0.375rem;
   --sf-radius-md: 0.625rem;
   --sf-radius-lg: 0.875rem;
@@ -68,26 +92,36 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --sf-page: #141a2e;
-  --sf-surface: #1f2944;
-  --sf-text: #f1f3ff;
-  --sf-muted: #b8c1e1;
-  --sf-line: #3b486d;
-  --sf-control-border: #7787b4;
-  --sf-hover: #293556;
-  --sf-highlight: #303e68;
-  --sf-plan-bar: #69799f;
-  --sf-ultramarine: #a8b2ff;
-  --sf-primary-hover: #bec6ff;
-  --sf-primary-active: #d2d8ff;
-  --sf-on-primary: #141a2e;
-  --sf-secondary: #35f2d8;
-  --sf-secondary-hover: #5cf5e0;
-  --sf-secondary-active: #85f8e8;
-  --sf-secondary-soft: #143e46;
-  --sf-secondary-text: #6cf9e5;
-  --sf-on-secondary: #0b2429;
+  --sf-accent-orange-text: #ff9c83;
+  --sf-accent-orange-bg: #48263f;
+  --sf-accent-gold-text: var(--sf-brand-gold);
+  --sf-accent-gold-bg: #3c3047;
 
+  --sf-page: #151238;
+  --sf-surface: #211c50;
+  --sf-text: #f8f6ff;
+  --sf-muted: #c5bfea;
+  --sf-line: #42396e;
+  --sf-control-border: #928abc;
+  --sf-hover: #2a245c;
+  --sf-highlight: #342c6b;
+  --sf-plan-bar: #9a90bd;
+  --sf-primary: var(--sf-brand-gold);
+  --sf-primary-hover: #ffd57c;
+  --sf-primary-active: #ffe1a0;
+  --sf-on-primary: var(--sf-brand-indigo);
+  --sf-secondary: #bdb7ff;
+  --sf-secondary-hover: #cec9ff;
+  --sf-secondary-active: #dfdcff;
+  --sf-secondary-soft: #322b67;
+  --sf-secondary-text: #d4cfff;
+  --sf-on-secondary: var(--sf-brand-indigo);
+
+  --sf-mark-wing: var(--sf-brand-orange);
+  --sf-mark-blade: var(--sf-brand-gold);
+  --sf-mark-facet: #cf8c23;
+
+  --sf-category-groceries: #a8b2ff;
   --sf-category-dining: #ff9288;
   --sf-category-bills: #74dcc5;
   --sf-category-transit: #ffd079;
@@ -99,6 +133,6 @@
   --sf-status-warning: #ffd0a0;
   --sf-status-warning-bg: #493a39;
   --sf-status-negative: #ffaaa9;
-  --sf-mask: rgb(8 12 25 / 72%);
-  --sf-shadow: 0 2px 4px rgb(8 12 25 / 12%);
+  --sf-mask: rgb(10 8 32 / 72%);
+  --sf-shadow: 0 3px 12px rgb(10 8 32 / 24%);
 }

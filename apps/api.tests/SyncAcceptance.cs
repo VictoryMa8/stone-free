@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -29,6 +31,10 @@ internal static class SyncAcceptance
         Environment.SetEnvironmentVariable("Bank__Mode", "synthetic");
         Environment.SetEnvironmentVariable("Logging__LogLevel__Default", "Warning");
         Environment.SetEnvironmentVariable("LocalPort", "5080");
+        Environment.SetEnvironmentVariable("Server__DevelopmentOrigin", GoogleOwnerFixture.BrowserOrigin);
+        Environment.SetEnvironmentVariable("GoogleSignIn__ClientId", GoogleOwnerFixture.ClientId);
+        Environment.SetEnvironmentVariable("GoogleSignIn__ClientSecret", GoogleOwnerFixture.ClientSecret);
+        Environment.SetEnvironmentVariable("GoogleSignIn__OwnerSubject", GoogleOwnerFixture.OwnerSubject);
         Environment.SetEnvironmentVariable("Sync__RunWorker", "false");
         Environment.SetEnvironmentVariable("Scheduler__Audience", Audience);
         Environment.SetEnvironmentVariable("Scheduler__ServiceAccount", ServiceAccount);
@@ -42,6 +48,7 @@ internal static class SyncAcceptance
         Check(await Scalar<long>(db, "select count(*) from stone_free.connections") == 0, "fresh sync database");
 
         using var plaid = new PlaidFixture();
+        using var googleOwner = new GoogleOwnerFixture(plaid);
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
@@ -49,6 +56,8 @@ internal static class SyncAcceptance
                 services.AddSingleton<IBankProvider>(sp => new PlaidSandbox(new HttpClient(plaid, disposeHandler: false)
                     { BaseAddress = new Uri("https://sandbox.plaid.com") }, sp.GetRequiredService<IConfiguration>()));
                 services.AddHttpClient("google-oidc").ConfigurePrimaryHttpMessageHandler(plaid.GoogleHandler);
+                services.Configure<OpenIdConnectOptions>(OwnerAuthentication.GoogleScheme, options =>
+                    options.BackchannelHttpHandler = googleOwner);
             }));
         using var browser = factory.CreateClient(new() { BaseAddress = new Uri("http://127.0.0.1:5080") });
         await Expect(await Owner(browser, "/api/sign-in", new { password = Password }), HttpStatusCode.NoContent);
@@ -226,7 +235,63 @@ internal static class SyncAcceptance
             "a provider repair webhook resumes the same Item");
         await VerifyLedger(browser, 5125);
 
+        await VerifyGoogleOwner(factory, googleOwner, browser);
+        Console.WriteLine("Passed Google owner sign-in against signed OIDC fixtures and the existing PostgreSQL workspace.");
         Console.WriteLine("Passed sync acceptance against PostgreSQL: authentication, durable queue, concurrency, atomic pagination, edits, reconnect, and reconciliation.");
+    }
+
+    private static async Task VerifyGoogleOwner(WebApplicationFactory<Program> factory, GoogleOwnerFixture google, HttpClient passphraseBrowser)
+    {
+        using var browser = factory.CreateClient(new()
+        {
+            // Match the API's upstream Host and the browser's cookie origin as they appear behind Vite.
+            BaseAddress = new Uri(GoogleOwnerFixture.BrowserOrigin), AllowAutoRedirect = false
+        });
+        await Expect(await browser.GetAsync("/api/sign-in/options"), HttpStatusCode.BadRequest);
+        browser.DefaultRequestHeaders.Host = "127.0.0.1:5080";
+        var options = await Json(await browser.GetAsync("/api/sign-in/options"), HttpStatusCode.OK);
+        Check(options.GetProperty("googleSignInUrl").GetString() ==
+            GoogleOwnerFixture.BrowserOrigin + "/api/sign-in/google", "Google sign-in uses the browser origin");
+        await Expect(await browser.GetAsync("/api/ledger"), HttpStatusCode.Unauthorized);
+
+        foreach (var code in new[] { "wrong-account", "wrong-audience", "wrong-nonce", "forged", "invalid-state", "owner" })
+        {
+            const string transactions = "/transactions?source=bookmark#main-content";
+            var returnTo = code == "owner" ? transactions : "/ledger";
+            using var challenge = await browser.GetAsync(QueryHelpers.AddQueryString("/api/sign-in/google", "returnTo", returnTo));
+            Check(challenge.StatusCode == HttpStatusCode.Redirect, "Google challenge redirects");
+            var state = google.Begin(challenge.Headers.Location!);
+            var callback = QueryHelpers.AddQueryString(GoogleOwnerFixture.Callback, new Dictionary<string, string?>
+            {
+                ["code"] = code, ["state"] = code == "invalid-state" ? "invalid" : state
+            });
+            using var result = await browser.GetAsync(callback);
+            var expectsOwner = code == "owner";
+            Check(result.StatusCode == HttpStatusCode.Redirect && result.Headers.CacheControl?.NoStore == true,
+                "Google callback redirects without caching");
+            var destination = result.Headers.Location?.OriginalString;
+            Check(expectsOwner ? destination == transactions :
+                destination is "/settings?googleSignIn=failed" or "/ledger?googleSignIn=failed",
+                $"Google callback destination for {code}");
+            var hasOwnerCookie = result.Headers.TryGetValues("Set-Cookie", out var cookies) &&
+                cookies.Any(cookie => cookie.StartsWith("stone-free-owner=", StringComparison.Ordinal));
+            Check(hasOwnerCookie == expectsOwner, $"Google callback owner cookie for {code}");
+            if (!expectsOwner)
+                await Expect(await browser.GetAsync("/api/ledger"), HttpStatusCode.Unauthorized);
+        }
+
+        var googleBank = await Json(await browser.GetAsync("/api/bank"), HttpStatusCode.OK);
+        var passphraseBank = await Json(await passphraseBrowser.GetAsync("/api/bank"), HttpStatusCode.OK);
+        Check(JsonElement.DeepEquals(googleBank, passphraseBank), "Google sees the passphrase owner's existing connection");
+        await VerifyLedger(browser, 5125);
+        using var invalidSignOut = new HttpRequestMessage(HttpMethod.Post, "/api/sign-out");
+        invalidSignOut.Headers.Add("X-Stone-Free", "1");
+        invalidSignOut.Headers.Add("Origin", "https://untrusted.example");
+        await Expect(await browser.SendAsync(invalidSignOut), HttpStatusCode.Forbidden);
+        browser.DefaultRequestHeaders.Add("Origin", GoogleOwnerFixture.BrowserOrigin);
+        await Expect(await Owner(browser, "/api/sign-out"), HttpStatusCode.NoContent);
+        await Expect(await browser.GetAsync("/api/bank"), HttpStatusCode.Unauthorized);
+        await VerifyLedger(passphraseBrowser, 5125);
     }
 
     private static async Task VerifyLedger(HttpClient browser, int amount)

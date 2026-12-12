@@ -1,26 +1,30 @@
 <script setup lang="ts">
 import UButton from '@nuxt/ui/components/Button.vue'
 import UCard from '@nuxt/ui/components/Card.vue'
+import UIcon from '@nuxt/ui/components/Icon.vue'
 import ConnectionStatus from './ConnectionStatus.vue'
 import type { AccountCoverage, SyncState } from '../bank/api'
 
-defineProps<{
+withDefaults(defineProps<{
+  title?: string
   name: string
   state: 'unlinked' | SyncState
   detail: string
   lastSynced?: string
   accounts: readonly AccountCoverage[]
   busy?: boolean
-}>()
+}>(), { title: 'Bank Connection' })
 defineEmits<{ connect: [event: MouseEvent]; reconnect: [event: MouseEvent]; import: [] }>()
 
 const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' })
 </script>
 
 <template>
-  <UCard class="sf-panel">
-    <div class="bank-heading">
-      <h2>Bank Connection</h2>
+  <UCard class="sf-panel sf-sticky-panel">
+    <div class="bank-heading sf-sticky-heading">
+      <h2 class="sf-section-title">
+        {{ title }} <UIcon name="i-lucide-landmark" aria-hidden="true" class="sf-section-icon" />
+      </h2>
       <slot name="action">
         <UButton v-if="state === 'unlinked'" label="Connect a Bank" icon="i-lucide-landmark"
           class="sf-control bank-action" :loading="busy" @click="$emit('connect', $event)" />

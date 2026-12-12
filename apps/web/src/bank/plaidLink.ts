@@ -45,21 +45,40 @@ function loadPlaid(): Promise<PlaidLink> {
   })
 }
 
-export async function openPlaidLink(token: string): Promise<{ publicToken: string } | null> {
+export async function openPlaidLink(token: string, signal: AbortSignal): Promise<{ publicToken: string } | null> {
   const plaid = await loadPlaid()
+  if (signal.aborted) return null
+
   return new Promise((resolve, reject) => {
+    let closed = false
+    function close() {
+      if (closed) return
+      closed = true
+      signal.removeEventListener('abort', cancel)
+      handler.destroy()
+    }
+    function cancel() {
+      resolve(null)
+      close()
+    }
     const handler = plaid.create({
       token,
       onSuccess: (publicToken) => {
         resolve({ publicToken })
-        handler.destroy()
+        close()
       },
       onExit: (error) => {
         if (error) reject(new Error('Plaid Link closed with an error. Try connecting again.'))
         else resolve(null)
-        handler.destroy()
+        close()
       },
     })
-    handler.open()
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      handler.open()
+    } catch (error) {
+      reject(error)
+      close()
+    }
   })
 }

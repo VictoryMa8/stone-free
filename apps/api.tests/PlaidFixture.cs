@@ -119,12 +119,12 @@ internal sealed class PlaidFixture : HttpMessageHandler
     }
 
     public string GoogleToken(string audience, string account, bool verified = true, string issuer = "https://accounts.google.com",
-        bool expired = false, bool forged = false)
+        bool expired = false, bool forged = false, string subject = "1234567890", string? nonce = null)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var input = SigningInput("RS256", new
         {
-            iss = issuer, aud = audience, sub = "1234567890", email = account, email_verified = verified,
+            iss = issuer, aud = audience, sub = subject, email = account, email_verified = verified, nonce,
             iat = now - 300, exp = expired ? now - 120 : now + 300
         });
         var signature = (forged ? _wrongRsa : _rsa).SignData(Encoding.ASCII.GetBytes(input), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
