@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { RouterLink } from 'vue-router'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UCard from '@nuxt/ui/components/Card.vue'
 import UFormField from '@nuxt/ui/components/FormField.vue'
@@ -8,16 +7,16 @@ import UIcon from '@nuxt/ui/components/Icon.vue'
 import UInputNumber from '@nuxt/ui/components/InputNumber.vue'
 import UModal from '@nuxt/ui/components/Modal.vue'
 import USelectMenu from '@nuxt/ui/components/SelectMenu.vue'
-import OwnerSignIn from '../bank/OwnerSignIn.vue'
 import BudgetSetup from '../budget/BudgetSetup.vue'
-import BankConnection from '../components/BankConnection.vue'
+import ItemCard from '../components/ItemCard.vue'
 import BudgetOverview from '../components/BudgetOverview.vue'
 import BudgetSummary from '../components/BudgetSummary.vue'
 import ConnectionStatus from '../components/ConnectionStatus.vue'
 import WorkspaceSkeleton from '../components/WorkspaceSkeleton.vue'
 import LedgerPanel from '../ledger/LedgerPanel.vue'
 import { sampleLedger, sampleLedgerRows, loadSampleLedger, annotateSampleLedger } from './sampleLedger'
-import { sampleCategories } from './sampleData'
+import SignInPage from '../signin/SignInPage.vue'
+import { sampleCategories, sampleItems } from './sampleData'
 
 const ledgerPanel = ref<InstanceType<typeof LedgerPanel>>()
 
@@ -30,7 +29,8 @@ const categories = computed(() => sampleCategories.map((category) => ({
   ...category,
   plannedCents: planOverrides.value[category.id] ?? category.plannedCents,
   spentCents: sampleLedgerRows.value.reduce((total, transaction) => (
-    total + (transaction.date.startsWith('2026-12-') && transaction.categoryId === category.id ? transaction.amountCents : 0)
+    total + (transaction.date.startsWith('2026-12-') && !transaction.pending && transaction.categoryId === category.id
+      ? transaction.amountCents : 0)
   ), 0),
 })))
 
@@ -116,35 +116,33 @@ function savePlan() {
       <UCard class="sf-panel sf-sticky-panel">
         <div class="sf-sticky-heading">
           <h2 id="connections-title" class="sf-section-title">
-            Bank Connections <UIcon name="i-lucide-landmark" aria-hidden="true" class="sf-section-icon" />
+            Connection States <UIcon name="i-lucide-landmark" aria-hidden="true" class="sf-section-icon" />
           </h2>
         </div>
         <ul class="connections-list">
-          <li><ConnectionStatus name="Everyday checking" state="synced" detail="Last synced Dec 29, 9:41 AM" /></li>
-          <li><ConnectionStatus name="Household credit card" state="syncing" detail="Checking for new transactions" /></li>
-          <li><ConnectionStatus name="Travel credit card" state="reconnect" detail="Bank authorization expired" /></li>
-          <li><ConnectionStatus name="Joint checking" state="queued" detail="Waiting for the next sync" /></li>
-          <li><ConnectionStatus name="Emergency savings" state="retrying" detail="The next attempt is scheduled for 10:15 AM" /></li>
-          <li><ConnectionStatus name="Holiday savings" state="stale" detail="Waiting for a fresh update"
-            last-synced="Last Successful Sync Dec 28, 9:41 AM" /></li>
+          <li><ConnectionStatus name="Sample Credit Union" state="synced" detail="Transactions are up to date." /></li>
+          <li><ConnectionStatus name="Sample Bank" state="importing" detail="The bank is still preparing your transaction history." /></li>
+          <li><ConnectionStatus name="Sample Card Issuer" state="syncing" detail="Checking for new transactions." /></li>
+          <li><ConnectionStatus name="Sample Savings Bank" state="error" detail="The last sync failed (INSTITUTION_DOWN)." /></li>
+          <li><ConnectionStatus name="Sample Card Issuer" state="reconnect" detail="The bank needs you to sign in again."
+            last-synced="Last synced Dec 20, 2026, 7:02 AM" /></li>
         </ul>
       </UCard>
     </section>
   </div>
 
-  <div class="bank-preview">
-    <BankConnection name="Synthetic Bank" state="unlinked"
-      detail="Connect a test account to import posted USD transactions." :accounts="[]">
-      <template #action>
-        <RouterLink to="/settings" custom v-slot="{ href, navigate }">
-          <UButton label="Manage Bank Connections" :to="href" icon="i-lucide-landmark"
-            color="secondary" class="sf-control bank-action" @click="navigate" />
-        </RouterLink>
-      </template>
-    </BankConnection>
-  </div>
-  <div id="owner-sign-in-preview" class="bank-preview">
-    <OwnerSignIn preview />
+  <section class="bank-preview" aria-labelledby="items-title">
+    <h2 id="items-title" class="sf-section-title">
+      Accounts <UIcon name="i-lucide-landmark" aria-hidden="true" class="sf-section-icon" />
+    </h2>
+    <div class="item-previews">
+      <UCard v-for="item in sampleItems" :key="item.id" class="sf-panel">
+        <ItemCard :item="item" />
+      </UCard>
+    </div>
+  </section>
+  <div id="sign-in-preview" class="bank-preview">
+    <SignInPage preview />
   </div>
   <details class="loading-previews">
     <summary>
@@ -154,22 +152,23 @@ function savePlan() {
     </summary>
     <div class="loading-preview-panels">
       <WorkspaceSkeleton kind="ledger" />
-      <WorkspaceSkeleton kind="bank" />
+      <WorkspaceSkeleton kind="accounts" />
     </div>
   </details>
   <details class="loading-previews">
     <summary><span class="sf-section-title">Budget Setup States</span></summary>
     <div class="loading-preview-panels">
-      <BudgetSetup month="December 2026" :connection="null" />
-      <BudgetSetup month="December 2026"
-        :connection="{ historyComplete: false, syncedAt: null, state: 'syncing', retryAt: null, stale: false }" />
+      <BudgetSetup month="December 2026" :items="[]" />
+      <BudgetSetup month="December 2026" :items="[sampleItems[2]]" />
+      <BudgetSetup month="December 2026" :items="[sampleItems[1]]" />
     </div>
   </details>
   <p class="sf-sr-only" aria-live="polite">{{ planFeedback }}</p>
 </template>
 
 <style scoped>
-.bank-preview { margin-top: var(--sf-space-5); }
+.bank-preview { display: grid; gap: var(--sf-space-4); margin-top: var(--sf-space-5); }
+.item-previews { display: grid; gap: var(--sf-space-4); }
 .loading-previews { margin-top: var(--sf-space-5); }
 .loading-previews summary { width: fit-content; color: var(--sf-primary); font-weight: 600; }
 .loading-previews summary .sf-section-title { display: inline-flex; }

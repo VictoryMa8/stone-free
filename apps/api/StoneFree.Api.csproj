@@ -3,11 +3,14 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>stone-free-api</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.9" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+    <!-- Pinned above the vulnerable version IdentityModel pulls in. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="NPoco" Version="6.3.0" />
-    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
     <PackageReference Include="Npgsql" Version="10.0.4" />
     <EmbeddedResource Include="Migrations/*.sql" />
     <InternalsVisibleTo Include="StoneFree.Api.Tests" />

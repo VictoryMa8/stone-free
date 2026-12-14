@@ -12,7 +12,8 @@ import USelect from '@nuxt/ui/components/Select.vue'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import TransactionTable from '../components/TransactionTable.vue'
 import PostedDatePicker from './PostedDatePicker.vue'
-import { accountIcon, accountLabel, categoryIcon, emptyFilters, postedDateLabel } from './ledger'
+import { accountIcon, accountLabel } from '../accounts/accounts'
+import { categoryIcon, emptyFilters, postedDateLabel } from './ledger'
 import type { LedgerEdit, LedgerFilter, LedgerRow, LedgerView, PostedDates } from './ledger'
 
 const props = defineProps<{
@@ -36,27 +37,40 @@ const toast = useToast()
 const heading = ref<HTMLElement>()
 const editing = ref<LedgerRow>()
 const editorOpen = ref(false)
-const categoryId = ref('uncategorized')
+const categoryId = ref('automatic')
+const excluded = ref(false)
 const reviewed = ref(false)
 let trigger: HTMLElement | undefined
 let pendingSearch: number | undefined
 let request: AbortController | undefined
 let panelActive = true
 
-const uncategorized = { label: 'Uncategorized', value: 'uncategorized', icon: categoryIcon(null) }
-const categoryItems = computed(() => view.value.categories.map(({ id, label }) => ({
-  label, value: id, icon: categoryIcon(id),
+const uncategorized = { label: 'Uncategorized', value: 'uncategorized', icon: categoryIcon(undefined) }
+const categoryItems = computed(() => view.value.categories.map(({ id, name, icon }) => ({
+  label: name, value: id, icon: categoryIcon(icon),
 })))
+const categoriesById = computed(() => new Map(view.value.categories.map(category => [category.id, category])))
+const accountsById = computed(() => new Map(view.value.accounts.map(account => [account.id, account])))
 const categoryFilters = computed(() => [
   { label: 'All', value: 'all', icon: 'i-lucide-tags' },
   uncategorized,
   ...categoryItems.value,
 ])
-const editCategories = computed(() => [uncategorized, ...categoryItems.value])
+const editCategories = computed(() => [
+  { label: automaticLabel.value, value: 'automatic', icon: 'i-lucide-sparkles' },
+  ...categoryItems.value,
+])
+/** Shows what "automatic" resolves to for the row being edited, when Stone Free can tell. */
+const automaticLabel = computed(() => {
+  const row = editing.value
+  if (!row || row.categoryChosen) return 'Automatic'
+  const name = row.categoryId ? categoriesById.value.get(row.categoryId)?.name : undefined
+  return name ? `Automatic (${name})` : 'Automatic (Uncategorized)'
+})
 const accountFilters = computed(() => [
   { value: 'all', label: 'All Accounts', icon: 'i-lucide-landmark' },
-  ...view.value.accounts.map(({ id, name, mask, type }) => ({
-    value: id, label: accountLabel(name, mask), icon: accountIcon(type),
+  ...view.value.accounts.map(({ id, name, mask, type, institution }) => ({
+    value: id, label: `${institution} · ${accountLabel(name, mask)}`, icon: accountIcon(type),
   })),
 ])
 const reviewFilters = [
@@ -79,11 +93,18 @@ const hasFilters = computed(() => {
   const { search, category, review } = filters.value
   return Boolean(search || category !== 'all' || review !== 'all' || accountAndDateFilters.value.length)
 })
-const rows = computed(() => view.value.rows.map(row => ({
-  ...row,
-  categoryId: row.categoryId ?? '',
-  categoryLabel: categoryItems.value.find(category => category.value === row.categoryId)?.label ?? 'Uncategorized',
-})))
+const rows = computed(() => view.value.rows.map((row) => {
+  const category = row.categoryId ? categoriesById.value.get(row.categoryId) : undefined
+  const account = accountsById.value.get(row.accountId)
+  return {
+    ...row,
+    categoryId: row.categoryId ?? '',
+    categoryLabel: category?.name ?? 'Uncategorized',
+    categoryIcon: categoryIcon(category?.icon),
+    categoryColor: category ? `var(--sf-category-${category.color})` : undefined,
+    accountLabel: account ? accountLabel(account.name, account.mask) : '',
+  }
+}))
 
 const monthFormatter = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const monthGroups = computed(() => {
@@ -163,6 +184,7 @@ function clear() {
 }
 
 defineExpose({
+  refresh,
   selectCategory(category: string, dates: PostedDates) {
     filters.value = { ...emptyFilters(), category, ...dates }
     heading.value?.focus()
@@ -172,7 +194,8 @@ defineExpose({
 function openEditor(row: LedgerRow, event: MouseEvent) {
   trigger = event.currentTarget as HTMLElement
   editing.value = row
-  categoryId.value = row.categoryId || 'uncategorized'
+  categoryId.value = row.categoryChosen && row.categoryId ? row.categoryId : 'automatic'
+  excluded.value = row.excluded
   reviewed.value = row.reviewed
   editError.value = ''
   editorOpen.value = true
@@ -187,7 +210,7 @@ async function toggleReviewed(row: LedgerRow, event: MouseEvent) {
   if (savingReview.value || loading.value) return
   const button = event.currentTarget as HTMLElement
   const hadFocus = document.activeElement === button
-  const edit = { id: row.id, reviewed: !row.reviewed }
+  const edit = { ...ownerChoices(row), reviewed: !row.reviewed }
   savingReview.value = row.id
   reviewError.value = ''
   try {
@@ -208,10 +231,17 @@ async function toggleReviewed(row: LedgerRow, event: MouseEvent) {
   }
 }
 
+function ownerChoices(row: LedgerRow): LedgerEdit {
+  return { id: row.id, categoryId: row.categoryChosen ? row.categoryId : null, excluded: row.excluded, reviewed: row.reviewed }
+}
+
 function updateRow(edit: LedgerEdit) {
   view.value = {
     ...view.value,
-    rows: view.value.rows.map(row => row.id === edit.id ? { ...row, ...edit } : row),
+    rows: view.value.rows.map(row => row.id === edit.id
+      ? { ...row, excluded: edit.excluded, reviewed: edit.reviewed, categoryChosen: edit.categoryId !== null,
+          categoryId: edit.categoryId ?? (row.categoryChosen ? null : row.categoryId) }
+      : row),
   }
 }
 
@@ -220,7 +250,12 @@ async function save() {
   saving.value = true
   editError.value = ''
   try {
-    const edit = { id: editing.value.id, categoryId: categoryId.value === 'uncategorized' ? null : categoryId.value, reviewed: reviewed.value }
+    const edit = {
+      id: editing.value.id,
+      categoryId: categoryId.value === 'automatic' ? null : categoryId.value,
+      excluded: excluded.value,
+      reviewed: reviewed.value,
+    }
     await props.annotate(edit)
     if (!panelActive) return
     updateRow(edit)
@@ -251,7 +286,7 @@ async function save() {
           Transactions <UIcon name="i-lucide-receipt-text" aria-hidden="true" class="sf-section-icon" />
         </component>
         <p class="sf-number ledger-count" role="status">
-          {{ loading ? 'Updating…' : `${rows.length} Posted · USD` }}
+          {{ loading ? 'Updating…' : `${rows.length}${view.truncated ? '+' : ''} Transactions · USD` }}
         </p>
       </div>
       <div class="ledger-toolbar">
@@ -298,14 +333,18 @@ async function save() {
           <TransactionTable :rows="month.rows" :caption="month.label ? `Transactions for ${month.label}` : 'Transactions'"
             date-prominent flush>
             <template #category="{ row }">
-              <span class="ledger-category" :data-category="row.categoryId">
-                <UIcon :name="categoryIcon(row.categoryId)" aria-hidden="true" data-category-icon class="size-4 shrink-0" />
+              <span class="ledger-category" :style="{ '--category-icon-color': row.categoryColor }">
+                <UIcon :name="row.categoryIcon" aria-hidden="true" data-category-icon class="size-4 shrink-0" />
                 {{ row.categoryLabel }}
               </span>
             </template>
             <template #details="{ row }">
               <span class="ledger-detail">
-                {{ accountLabel(row.account, row.mask) }}
+                {{ row.accountLabel }}
+                <span v-if="row.pending || row.excluded" class="ledger-flags">
+                  <span v-if="row.pending" class="ledger-flag">Pending</span>
+                  <span v-if="row.excluded" class="ledger-flag">Excluded from Budget</span>
+                </span>
                 <UButton :label="row.reviewed ? 'Reviewed' : 'Needs Review'"
                   :aria-label="`Reviewed: ${row.description}`"
                   :aria-pressed="row.reviewed" :aria-busy="savingReview === row.id"
@@ -325,7 +364,7 @@ async function save() {
             <template #empty>
               <p v-if="loading">Updating transactions…</p>
               <p v-else-if="hasAppliedFilters">No transactions match these filters.</p>
-              <p v-else>No posted transactions yet. <RouterLink to="/settings" class="underline underline-offset-2">Manage Bank Connections</RouterLink></p>
+              <p v-else>No transactions yet. <RouterLink to="/accounts" class="underline underline-offset-2">Connect a Bank</RouterLink></p>
             </template>
           </TransactionTable>
         </div>
@@ -340,6 +379,7 @@ async function save() {
           <UFormField label="Category" name="editCategory">
             <USelect v-model="categoryId" :items="editCategories" class="sf-control w-full" :disabled="saving" />
           </UFormField>
+          <UCheckbox v-model="excluded" label="Exclude from Budget" :disabled="saving" />
           <UCheckbox v-model="reviewed" label="Reviewed" :disabled="saving" />
           <p v-if="editError" class="ledger-error" role="alert">{{ editError }}</p>
           <div class="ledger-actions justify-end">
@@ -418,10 +458,15 @@ async function save() {
 .ledger-month h3 { font-size: var(--sf-text-base); font-family: var(--sf-font-ui); text-align: center; }
 .ledger-category { display: inline-flex; align-items: center; gap: var(--sf-space-1); }
 .ledger-category [data-category-icon] { color: var(--category-icon-color, var(--sf-muted)); }
-.ledger-category[data-category='groceries'] { --category-icon-color: var(--sf-category-groceries); }
-.ledger-category[data-category='dining'] { --category-icon-color: var(--sf-category-dining); }
-.ledger-category[data-category='bills'] { --category-icon-color: var(--sf-category-bills); }
-.ledger-category[data-category='transit'] { --category-icon-color: var(--sf-category-transit); }
+.ledger-flags { display: inline-flex; flex-wrap: wrap; gap: var(--sf-space-1); margin-inline-start: var(--sf-space-1); }
+.ledger-flag {
+  padding: 0 var(--sf-space-1);
+  border-radius: var(--sf-radius-sm);
+  background: var(--sf-hover);
+  color: var(--sf-muted);
+  font-size: var(--sf-text-xs);
+  font-weight: 600;
+}
 .ledger-detail { display: block; overflow-wrap: anywhere; }
 .review-toggle { display: flex; max-width: 100%; padding-inline-start: 0; }
 .ledger-edit { min-width: var(--sf-control-height); justify-content: center; }

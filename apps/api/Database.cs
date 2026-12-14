@@ -1,16 +1,27 @@
+global using NPoco;
 using System.Reflection;
+using System.Xml.Linq;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Npgsql;
 
 namespace StoneFree;
+
+internal sealed class Db(string connectionString)
+{
+    public string ConnectionString { get; } = connectionString;
+
+    public Database Open() => new(ConnectionString, DatabaseType.PostgreSQL, NpgsqlFactory.Instance)
+        { EnableAutoSelect = false };
+}
 
 internal static class Migrator
 {
     public static async Task Run(string connectionString)
     {
-        await using var database = new NpgsqlConnection(connectionString);
-        await database.OpenAsync();
-        await using var transaction = await database.BeginTransactionAsync();
-        await using var command = database.CreateCommand();
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             select pg_advisory_xact_lock(7121023);
@@ -39,5 +50,23 @@ internal static class Migrator
         }
 
         await transaction.CommitAsync();
+    }
+}
+
+internal sealed class PostgresKeyRepository(Db db) : IXmlRepository
+{
+    public IReadOnlyCollection<XElement> GetAllElements()
+    {
+        using var database = db.Open();
+        return database.Fetch<string>("select xml from stone_free.data_protection_keys").Select(XElement.Parse).ToList();
+    }
+
+    public void StoreElement(XElement element, string friendlyName)
+    {
+        using var database = db.Open();
+        database.Execute("""
+            insert into stone_free.data_protection_keys (name, xml) values (@0, @1)
+            on conflict (name) do update set xml = excluded.xml
+            """, friendlyName, element.ToString(SaveOptions.DisableFormatting));
     }
 }

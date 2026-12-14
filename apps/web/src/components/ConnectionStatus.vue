@@ -1,18 +1,20 @@
+<script lang="ts">
+const statuses = {
+  synced: { label: 'Synced', icon: 'i-lucide-circle-check', color: 'success', tone: 'positive' },
+  importing: { label: 'Importing History', icon: 'i-lucide-hourglass', color: 'info', tone: 'info' },
+  syncing: { label: 'Syncing', icon: 'i-lucide-refresh-cw', color: 'info', tone: 'info' },
+  error: { label: 'Sync Failed', icon: 'i-lucide-timer-reset', color: 'warning', tone: 'warning' },
+  reconnect: { label: 'Reconnect Needed', icon: 'i-lucide-circle-alert', color: 'warning', tone: 'warning' },
+} as const
+
+export type ConnectionState = keyof typeof statuses
+</script>
+
 <script setup lang="ts">
 import UBadge from '@nuxt/ui/components/Badge.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 
-const statuses = {
-  unlinked: { label: 'Ready to Connect', icon: 'i-lucide-link', color: 'neutral', tone: 'neutral' },
-  synced: { label: 'Synced', icon: 'i-lucide-circle-check', color: 'success', tone: 'positive' },
-  syncing: { label: 'Syncing', icon: 'i-lucide-refresh-cw', color: 'info', tone: 'info' },
-  queued: { label: 'Queued', icon: 'i-lucide-clock', color: 'info', tone: 'info' },
-  retrying: { label: 'Retrying', icon: 'i-lucide-timer-reset', color: 'warning', tone: 'warning' },
-  stale: { label: 'Sync Overdue', icon: 'i-lucide-clock-alert', color: 'warning', tone: 'warning' },
-  reconnect: { label: 'Reconnect Needed', icon: 'i-lucide-circle-alert', color: 'warning', tone: 'warning' },
-} as const
-
-defineProps<{ name: string; state: keyof typeof statuses; detail: string; lastSynced?: string }>()
+defineProps<{ name: string; state: ConnectionState; detail: string; lastSynced?: string }>()
 </script>
 
 <template>

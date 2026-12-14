@@ -45,10 +45,15 @@
   --sf-on-budget-action: var(--sf-brand-indigo);
   --sf-budget-over: #ffe5da;
 
-  --sf-category-groceries: #3e4cc3;
-  --sf-category-dining: #b64349;
-  --sf-category-bills: #23786c;
-  --sf-category-transit: #8c5a12;
+  /* Category identity only. Status meaning uses the status roles. */
+  --sf-category-ultramarine: #3e4cc3;
+  --sf-category-poppy: #b64349;
+  --sf-category-teal: #23786c;
+  --sf-category-ochre: #8c5a12;
+  --sf-category-plum: #7a3f9e;
+  --sf-category-moss: #4c6a1f;
+  --sf-category-slate: #4a5a70;
+  --sf-category-rose: #a63a6e;
 
   --sf-status-positive: #205d46;
   --sf-status-positive-bg: #dff1e9;
@@ -121,10 +126,14 @@
   --sf-mark-blade: var(--sf-brand-gold);
   --sf-mark-facet: #cf8c23;
 
-  --sf-category-groceries: #a8b2ff;
-  --sf-category-dining: #ff9288;
-  --sf-category-bills: #74dcc5;
-  --sf-category-transit: #ffd079;
+  --sf-category-ultramarine: #a8b2ff;
+  --sf-category-poppy: #ff9288;
+  --sf-category-teal: #74dcc5;
+  --sf-category-ochre: #ffd079;
+  --sf-category-plum: #d9b0ff;
+  --sf-category-moss: #bfe08a;
+  --sf-category-slate: #b8c4d6;
+  --sf-category-rose: #ffa3cf;
 
   --sf-status-positive: #a1ead0;
   --sf-status-positive-bg: #23443e;

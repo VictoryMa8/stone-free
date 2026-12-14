@@ -1,18 +1,15 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
 import UButton from '@nuxt/ui/components/Button.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
-import { bankRequest, BankApiError, type BankConnectionStatus } from '../bank/api'
+import { syncOnOpen, type AccountsView } from '../accounts/accounts'
+import { errorMessage } from '../api'
 import BudgetOverview from '../components/BudgetOverview.vue'
-import { signInLocation } from '../router'
 import BudgetSetup from './BudgetSetup.vue'
 
-const route = useRoute()
-const router = useRouter()
 const month = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date())
 const lifetime = new AbortController()
-const workspace = ref<{ connection: BankConnectionStatus | null }>()
+const workspace = ref<AccountsView>()
 const loading = ref(true)
 const error = ref('')
 
@@ -20,14 +17,9 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    workspace.value = await bankRequest('bank/status', undefined, lifetime.signal)
+    workspace.value = await syncOnOpen()
   } catch (cause) {
-    if (lifetime.signal.aborted) return
-    if (cause instanceof BankApiError && cause.status === 401) {
-      await router.replace(signInLocation(route))
-    } else {
-      error.value = cause instanceof Error ? cause.message : 'Budget could not load.'
-    }
+    if (!lifetime.signal.aborted) error.value = errorMessage(cause, 'Budget could not load.')
   } finally {
     loading.value = false
   }
@@ -44,7 +36,7 @@ onUnmounted(() => lifetime.abort())
       <p class="sf-sr-only" role="status">Loading budget…</p>
       <USkeleton class="h-5 w-36 max-w-full bg-(--sf-budget-track)" aria-hidden="true" />
     </BudgetOverview>
-    <BudgetSetup v-else-if="workspace" :month="month" :connection="workspace.connection" />
+    <BudgetSetup v-else-if="workspace" :month="month" :items="workspace.items" />
     <BudgetOverview v-else-if="error" :title="month">
       <div class="budget-error">
         <p role="alert">{{ error }}</p>

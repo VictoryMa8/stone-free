@@ -1,4 +1,6 @@
-import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
+import { watch } from 'vue'
+import { createRouter, createWebHistory } from 'vue-router'
+import { api, ApiError, sessionLost } from './api'
 
 export const pageRoutes = [
   {
@@ -14,10 +16,15 @@ export const pageRoutes = [
     meta: { title: 'Transactions', icon: 'i-lucide-receipt-text' },
   },
   {
+    path: '/accounts',
+    name: 'accounts',
+    component: () => import('./accounts/AccountsPage.vue'),
+    meta: { title: 'Accounts', icon: 'i-lucide-landmark' },
+  },
+  {
     path: '/settings',
     name: 'settings',
-    alias: '/bank',
-    component: () => import('./bank/SettingsPage.vue'),
+    component: () => import('./settings/SettingsPage.vue'),
     meta: { title: 'Settings', icon: 'i-lucide-settings' },
   },
 ]
@@ -25,27 +32,21 @@ export const pageRoutes = [
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    {
-      path: '/',
-      name: 'welcome',
-      component: () => import('./welcome/WelcomePage.vue'),
-      meta: { title: 'Personal Finance' },
-    },
+    { path: '/', redirect: '/budget' },
     ...pageRoutes,
-    { path: '/ledger', redirect: { name: 'transactions' } },
     {
       path: '/sign-in',
       name: 'sign-in',
-      component: () => import('./bank/SignInPage.vue'),
-      meta: { title: 'Sign In' },
+      component: () => import('./signin/SignInPage.vue'),
+      meta: { title: 'Sign In', public: true },
     },
     {
       path: '/design',
       name: 'gallery',
       component: () => import('./gallery/Gallery.vue'),
-      meta: { title: 'Design Gallery' },
+      meta: { title: 'Design Gallery', public: true },
     },
-    { path: '/:pathMatch(.*)*', redirect: '/' },
+    { path: '/:pathMatch(.*)*', redirect: '/budget' },
   ],
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
@@ -54,20 +55,34 @@ export const router = createRouter({
   },
 })
 
-export function signInLocation(route: RouteLocationNormalized) {
-  const query = { ...route.query }
-  delete query.googleSignIn
-  const returnTo = router.resolve({ path: route.path, query, hash: route.hash }).fullPath
-  return { name: 'sign-in', query: { returnTo, googleSignIn: route.query.googleSignIn } }
+let signedIn = false
+
+/** Call after sign-out so the next navigation checks the session again. */
+export function forgetSession() {
+  signedIn = false
 }
 
-export function signInDestination(destination: unknown) {
-  if (typeof destination !== 'string' || /[\r\n\t]/.test(destination)) return '/budget'
-  const path = destination.split(/[?#]/, 1)[0]
-  if (path === '/') return '/budget' + destination.slice(1)
-  return pageRoutes.some(route => route.path === path || ('alias' in route && route.alias === path)) ? destination : '/budget'
-}
+router.beforeEach(async (to) => {
+  if (to.meta.public || signedIn) return true
+  try {
+    await api('session')
+    signedIn = true
+    sessionLost.value = false
+    return true
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 401) return { name: 'sign-in', query: { returnTo: to.fullPath } }
+    // Let the page show its own error if the API is unreachable.
+    return true
+  }
+})
 
 router.afterEach((to, _, failure) => {
-  if (!failure) document.title = `${to.meta.title} · Stone Free`
+  if (!failure) document.title = `${to.meta.title ?? 'Stone Free'} · Stone Free`
+})
+
+watch(sessionLost, (lost) => {
+  const route = router.currentRoute.value
+  if (!lost || route.meta.public) return
+  signedIn = false
+  void router.replace({ name: 'sign-in', query: { returnTo: route.fullPath } })
 })

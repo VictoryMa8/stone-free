@@ -1,0 +1,15 @@
+# Local development database only. The credentials are throwaway and match appsettings.Development.json.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: stone_free
+      POSTGRES_PASSWORD: stone_free
+      POSTGRES_DB: stone_free
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+
+volumes:
+  postgres:

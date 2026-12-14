@@ -4,6 +4,7 @@ apps/*
 !apps/api/
 apps/api/*
 !apps/api/*.cs
+!apps/api/Plaid/
 !apps/api/StoneFree.Api.csproj
 !apps/api/Migrations/
 apps/api/Migrations/*

@@ -3,15 +3,15 @@ import UCard from '@nuxt/ui/components/Card.vue'
 import UIcon from '@nuxt/ui/components/Icon.vue'
 import USkeleton from '@nuxt/ui/components/Skeleton.vue'
 
-defineProps<{ kind: 'ledger' | 'bank'; pageHeading?: boolean }>()
+defineProps<{ kind: 'ledger' | 'accounts'; pageHeading?: boolean }>()
 </script>
 
 <template>
   <UCard class="sf-panel">
-    <div class="placeholder-heading" :class="{ 'bank-heading': kind === 'bank' }">
+    <div class="placeholder-heading" :class="{ 'bank-heading': kind === 'accounts' }">
       <component :is="pageHeading ? 'h1' : 'h2'" class="sf-section-title"
         :class="{ 'sf-section-title-compact': kind === 'ledger' }">
-        {{ kind === 'ledger' ? 'Transactions' : 'Bank Connections' }}
+        {{ kind === 'ledger' ? 'Transactions' : 'Accounts' }}
         <UIcon :name="kind === 'ledger' ? 'i-lucide-receipt-text' : 'i-lucide-landmark'"
           aria-hidden="true" class="sf-section-icon" />
       </component>

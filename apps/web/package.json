@@ -4,14 +4,13 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "vite",
     "typecheck": "vue-tsc --noEmit",
     "build": "vite build && npm run typecheck",
-    "preview": "vite preview",
-    "test:bank": "node --test tests/bank.test.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "5.3.1",
@@ -24,7 +23,6 @@
   "devDependencies": {
     "@iconify-json/lucide": "1.2.163",
     "@vitejs/plugin-vue": "6.1.1",
-    "playwright": "1.64.0",
     "typescript": "5.9.3",
     "vite": "8.4.1",
     "vue-tsc": "3.3.14"

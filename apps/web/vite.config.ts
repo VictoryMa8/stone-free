@@ -3,8 +3,8 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig, loadEnv } from 'vite'
 
 function localApiTarget(mode: string) {
-  const env = loadEnv(mode, '.', ['STONE_FREE_API_PORT', 'KAPITAL_API_PORT'])
-  const port = Number(env.STONE_FREE_API_PORT ?? env.KAPITAL_API_PORT ?? 5080)
+  const env = loadEnv(mode, '.', ['STONE_FREE_API_PORT'])
+  const port = Number(env.STONE_FREE_API_PORT ?? 5080)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('STONE_FREE_API_PORT must be a TCP port number.')
   }
@@ -19,7 +19,8 @@ export default defineConfig(({ mode }) => ({
     proxy: {
       '^/api(?:/|$)': {
         target: localApiTarget(mode),
-        changeOrigin: true,
+        // Keep the browser's Host (localhost:5173). The API checks it against Server__PublicOrigin.
+        changeOrigin: false,
       },
     },
   },

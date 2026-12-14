@@ -14,7 +14,7 @@ import { computed, useSlots } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import UButton from '@nuxt/ui/components/Button.vue'
 import UTable from '@nuxt/ui/components/Table.vue'
-import { formatMoney } from './formatMoney'
+import { formatTransactionAmount } from './formatMoney'
 
 const props = withDefaults(defineProps<{
   rows: readonly Row[]
@@ -111,7 +111,9 @@ const columns = computed<TableColumn<Row>[]>(() => [
       <template #details-cell="{ row }"><slot name="details" :row="row.original" /></template>
       <template #actions-cell="{ row }"><slot name="actions" :row="row.original" /></template>
       <template #amountCents-cell="{ row }">
-        <span class="transaction-amount sf-number">{{ formatMoney(row.original.amountCents) }}</span>
+        <span class="transaction-amount sf-number" :class="{ 'is-inflow': row.original.amountCents < 0 }">
+          {{ formatTransactionAmount(row.original.amountCents) }}
+        </span>
         <div v-if="dateProminent && slots.actions" class="transaction-mobile-actions">
           <slot name="actions" :row="row.original" />
         </div>
@@ -132,6 +134,7 @@ const columns = computed<TableColumn<Row>[]>(() => [
 .transaction-description, .transaction-meta { overflow-wrap: anywhere; }
 .mobile-posted-date, .transaction-mobile-actions { display: none; }
 .transaction-amount { white-space: nowrap; }
+.transaction-amount.is-inflow { color: var(--sf-status-positive); }
 .date-prominent .posted-date, .mobile-posted-date {
   font-size: var(--sf-text-base);
   font-weight: 600;

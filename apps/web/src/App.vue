@@ -16,11 +16,11 @@ watch(() => route.name, (_, previous) => {
 <template>
   <UApp :toaster="{ duration: 3000, progress: false, position: 'bottom-right', ui: { viewport: 'bottom-20' } }">
     <a class="skip-link" href="#main-content">Skip to content</a>
-    <main id="main-content" ref="main" class="shell page-content" :class="{ 'welcome-content': route.name === 'welcome' }"
+    <main id="main-content" ref="main" class="shell page-content" :class="{ 'no-nav': route.name === 'sign-in' }"
       tabindex="-1">
       <RouterView />
     </main>
-    <nav v-if="route.name !== 'welcome'" class="bottom-nav" aria-label="Stone Free">
+    <nav v-if="route.name !== 'sign-in'" class="bottom-nav" aria-label="Stone Free">
       <div class="bottom-nav-inner shell">
         <RouterLink v-for="item in pageRoutes" :key="item.name" :to="item.path"
           class="bottom-nav-link" :data-page="item.name" exact-active-class="is-active">
@@ -57,7 +57,7 @@ watch(() => route.name, (_, previous) => {
   padding-bottom: calc(var(--sf-space-8) + var(--sf-bottom-clearance));
 }
 
-.welcome-content { padding-bottom: calc(var(--sf-space-8) + env(safe-area-inset-bottom)); }
+.no-nav { padding-bottom: calc(var(--sf-space-8) + env(safe-area-inset-bottom)); }
 
 .bottom-nav {
   position: fixed;
@@ -72,7 +72,7 @@ watch(() => route.name, (_, previous) => {
 
 .bottom-nav-inner {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--sf-space-2);
   max-width: 38rem;
   padding-block: var(--sf-space-2);

@@ -2,36 +2,33 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import UButton from '@nuxt/ui/components/Button.vue'
-import type { BankConnectionStatus } from '../bank/api'
+import type { Item } from '../accounts/accounts'
 import BudgetOverview from '../components/BudgetOverview.vue'
 
-const props = defineProps<{ month: string; connection: BankConnectionStatus | null }>()
+const props = defineProps<{ month: string; items: readonly Item[] }>()
 
 const content = computed(() => {
-  const connection = props.connection
-  if (!connection) return {
+  if (!props.items.length) return {
     heading: 'Connect a Bank',
-    detail: 'Connect an account to bring your posted transactions into Stone Free.',
+    detail: 'Connect your banks and cards to bring your transactions into Stone Free.',
     action: 'Connect a Bank',
-    destination: '/settings#bank-connections',
+    destination: '/accounts',
   }
-  if (connection.state === 'reconnect') return {
-    heading: 'Reconnect Your Bank',
-    detail: 'Restore the connection to keep importing transactions.',
-    action: 'Manage Bank Connection',
-    destination: '/settings#bank-connections',
+  if (props.items.some(item => item.status === 'login_required')) return {
+    heading: 'Reconnect a Bank',
+    detail: 'A bank needs you to sign in again before Stone Free can import new transactions.',
+    action: 'Open Accounts',
+    destination: '/accounts',
   }
-  if (!connection.historyComplete) return {
-    heading: 'Waiting for First Import',
-    detail: connection.state === 'retrying'
-      ? 'The last import attempt failed. Stone Free will try again automatically.'
-      : 'Stone Free is importing your posted transaction history.',
-    action: 'Check Import Status',
-    destination: '/settings#bank-connections',
+  if (props.items.some(item => !item.historyReady)) return {
+    heading: 'Importing Your History',
+    detail: 'Your bank is still preparing past transactions. This can take a few minutes.',
+    action: 'Check Accounts',
+    destination: '/accounts',
   }
   return {
-    heading: 'Monthly Plans Are Coming',
-    detail: 'Your bank history is ready. You can review and categorize your posted transactions now.',
+    heading: 'Monthly Plans Are Next',
+    detail: 'Your transactions are in. Review their categories while budgets are being built.',
     action: 'View Transactions',
     destination: '/transactions',
   }
